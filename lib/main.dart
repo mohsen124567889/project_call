@@ -414,12 +414,11 @@ class _ChatsState extends State<_Chats> {
       ] else ...[
         _heading('طلبات الصداقة الواردة'),
         SizedBox(height: 155, child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-          stream: db.collection('mivo_friend_requests').where('toUid', isEqualTo: uid)
-            .where('status', isEqualTo: 'pending').orderBy('createdAt', descending: true).limit(20).snapshots(),
+          stream: db.collection('mivo_friend_requests').where('toUid', isEqualTo: uid).limit(40).snapshots(),
           builder: (context, snapshot) {
             if (snapshot.hasError) return const Center(child: Text('طلبات الصداقة غير متاحة حتى الآن.', style: TextStyle(color: muted, fontSize: 12)));
             if (!snapshot.hasData) return const Center(child: CircularProgressIndicator(color: yellow));
-            final requests = snapshot.data!.docs;
+            final requests = snapshot.data!.docs.where((r) => r.data()['status'] == 'pending').toList();
             if (requests.isEmpty) return const Center(child: Text('لا توجد طلبات جديدة.', style: TextStyle(color: muted)));
             return ListView.builder(itemCount: requests.length, itemBuilder: (context, i) {
               final r = requests[i], d = r.data(), name = (d['fromName'] ?? 'مستخدم Mivo').toString();
