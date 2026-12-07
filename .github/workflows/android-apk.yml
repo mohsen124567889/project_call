@@ -2,8 +2,14 @@ name: Build Mivo APK
 
 on:
   workflow_dispatch:
-  push:
+  pull_request:
     branches: [main]
+    paths:
+      - 'lib/**'
+      - 'pubspec.yaml'
+      - '.github/workflows/android-apk.yml'
+  push:
+    branches: [main, feature/mivo-social-v2]
     paths:
       - 'lib/**'
       - 'pubspec.yaml'
@@ -25,8 +31,40 @@ jobs:
           cache: true
       - name: Generate Android platform
         run: flutter create --platforms=android --project-name=mivo .
+      - name: Create Mivo launcher icon
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y librsvg2-bin
+          cat > /tmp/mivo-icon.svg <<'SVG'
+          <svg xmlns="http://www.w3.org/2000/svg" width="432" height="432" viewBox="0 0 432 432">
+            <rect width="432" height="432" rx="112" fill="#FFE500"/>
+            <path d="M82 318V114h52l82 104 82-104h52v204h-55V199l-79 96-79-96v119z" fill="#090A0C"/>
+          </svg>
+          SVG
+          mkdir -p android/app/src/main/res/drawable-nodpi
+          mkdir -p android/app/src/main/res/mipmap-anydpi-v26
+          mkdir -p android/app/src/main/res/mipmap-mdpi android/app/src/main/res/mipmap-hdpi
+          mkdir -p android/app/src/main/res/mipmap-xhdpi android/app/src/main/res/mipmap-xxhdpi
+          mkdir -p android/app/src/main/res/mipmap-xxxhdpi android/app/src/main/res/values
+          rsvg-convert -w 432 -h 432 /tmp/mivo-icon.svg -o android/app/src/main/res/drawable-nodpi/ic_launcher_foreground.png
+          rsvg-convert -w 48 -h 48 /tmp/mivo-icon.svg -o android/app/src/main/res/mipmap-mdpi/ic_launcher.png
+          rsvg-convert -w 72 -h 72 /tmp/mivo-icon.svg -o android/app/src/main/res/mipmap-hdpi/ic_launcher.png
+          rsvg-convert -w 96 -h 96 /tmp/mivo-icon.svg -o android/app/src/main/res/mipmap-xhdpi/ic_launcher.png
+          rsvg-convert -w 144 -h 144 /tmp/mivo-icon.svg -o android/app/src/main/res/mipmap-xxhdpi/ic_launcher.png
+          rsvg-convert -w 192 -h 192 /tmp/mivo-icon.svg -o android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png
+          cat > android/app/src/main/res/values/mivo_colors.xml <<'XML'
+          <resources><color name="mivo_launcher_bg">#090A0C</color></resources>
+          XML
+          cat > android/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml <<'XML'
+          <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+            <background android:drawable="@color/mivo_launcher_bg"/>
+            <foreground android:drawable="@drawable/ic_launcher_foreground"/>
+          </adaptive-icon>
+          XML
       - name: Install dependencies
         run: flutter pub get
+      - name: Analyze
+        run: flutter analyze
       - name: Build release APK
         run: flutter build apk --release
       - name: Upload APK
