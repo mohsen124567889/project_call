@@ -155,7 +155,7 @@ class _Avatar extends StatelessWidget {
         child: Container(
           decoration: BoxDecoration(shape: BoxShape.circle, gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: palette), border: Border.all(color: _bg, width: ring ? 1 : 0)),
           alignment: Alignment.center,
-          child: Text(name.isEmpty ? '?' : name.characters.first, style: TextStyle(fontSize: size * .38, fontWeight: FontWeight.w900, color: Colors.white)),
+          child: Text(name.isEmpty ? '?' : name.substring(0, 1), style: TextStyle(fontSize: size * .38, fontWeight: FontWeight.w900, color: Colors.white)),
         ),
       ),
       if (online) Positioned(right: 0, bottom: 1, child: Container(width: 13, height: 13, decoration: BoxDecoration(color: const Color(0xFF35D07F), shape: BoxShape.circle, border: Border.all(color: _bg, width: 2)))),
