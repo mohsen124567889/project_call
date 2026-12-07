@@ -3,7 +3,7 @@ name: Build Mivo Social APK
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, mivo/firebase-foundation]
     paths:
       - 'lib/**'
       - 'pubspec.yaml'
