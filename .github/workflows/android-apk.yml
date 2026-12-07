@@ -26,7 +26,7 @@ jobs:
           cache: true
 
       - name: Generate Android platform with Firebase package ID
-        run: flutter create --platforms=android --org com.mohsen --project-name=chatcall .
+        run: flutter create --platforms=android --org com.mohsen --project-name=mivosocial .
 
       - name: Set app display name
         run: |
