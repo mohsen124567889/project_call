@@ -1,6 +1,14 @@
 import 'package:flutter/material.dart';
+import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'firebase_options.dart';
 
-void main() => runApp(const MivoApp());
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
+  runApp(const MivoApp());
+}
 
 const bg = Color(0xFF090A0C);
 const panel = Color(0xFF15171B);
@@ -20,7 +28,218 @@ class MivoApp extends StatelessWidget {
       colorScheme: const ColorScheme.dark(primary: yellow, surface: panel),
       useMaterial3: true,
     ),
-    home: const MivoHome(),
+    home: const AuthGate(),
+  );
+}
+
+
+
+class AuthGate extends StatelessWidget {
+  const AuthGate({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return StreamBuilder<User?>(
+      stream: FirebaseAuth.instance.authStateChanges(),
+      builder: (context, snapshot) {
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          return const Scaffold(
+            body: Center(child: CircularProgressIndicator(color: yellow)),
+          );
+        }
+        if (snapshot.data == null) return const AuthScreen();
+        return const MivoHome();
+      },
+    );
+  }
+}
+
+class AuthScreen extends StatefulWidget {
+  const AuthScreen({super.key});
+
+  @override
+  State<AuthScreen> createState() => _AuthScreenState();
+}
+
+class _AuthScreenState extends State<AuthScreen> {
+  final _formKey = GlobalKey<FormState>();
+  final _name = TextEditingController();
+  final _email = TextEditingController();
+  final _password = TextEditingController();
+  bool _creating = false;
+  bool _busy = false;
+  bool _hidePassword = true;
+  String? _error;
+
+  @override
+  void dispose() {
+    _name.dispose();
+    _email.dispose();
+    _password.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    if (!_formKey.currentState!.validate()) return;
+    setState(() { _busy = true; _error = null; });
+    try {
+      final auth = FirebaseAuth.instance;
+      if (_creating) {
+        final credential = await auth.createUserWithEmailAndPassword(
+          email: _email.text.trim(),
+          password: _password.text,
+        );
+        final user = credential.user!;
+        await user.updateDisplayName(_name.text.trim());
+        try {
+          await FirebaseFirestore.instance.collection('mivo_users').doc(user.uid).set({
+            'uid': user.uid,
+            'displayName': _name.text.trim(),
+            'email': user.email,
+            'photoURL': null,
+            'createdAt': FieldValue.serverTimestamp(),
+            'updatedAt': FieldValue.serverTimestamp(),
+          });
+        } on FirebaseException {
+          if (mounted) {
+            setState(() {
+              _error = 'تم إنشاء الحساب، لكن تعذر حفظ الملف الشخصي. يلزم نشر قواعد mivo_users في Firestore.';
+            });
+          }
+        }
+      } else {
+        await auth.signInWithEmailAndPassword(
+          email: _email.text.trim(),
+          password: _password.text,
+        );
+      }
+    } on FirebaseAuthException catch (e) {
+      if (mounted) setState(() => _error = _authMessage(e.code));
+    } catch (_) {
+      if (mounted) setState(() => _error = 'تعذر إكمال العملية. تحقق من اتصال الإنترنت وحاول مجدداً.');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  String _authMessage(String code) {
+    switch (code) {
+      case 'invalid-email': return 'البريد الإلكتروني غير صحيح.';
+      case 'user-not-found':
+      case 'wrong-password':
+      case 'invalid-credential': return 'بيانات الدخول غير صحيحة.';
+      case 'email-already-in-use': return 'هذا البريد مسجل مسبقاً.';
+      case 'weak-password': return 'كلمة المرور ضعيفة؛ استخدم 6 أحرف على الأقل.';
+      case 'network-request-failed': return 'تحقق من اتصال الإنترنت.';
+      case 'too-many-requests': return 'محاولات كثيرة. انتظر قليلاً ثم حاول.';
+      default: return 'حدث خطأ أثناء تسجيل الدخول. (' + code + ')';
+    }
+  }
+
+  InputDecoration _decoration(String label, IconData icon) => InputDecoration(
+    labelText: label,
+    prefixIcon: Icon(icon, color: muted),
+    filled: true,
+    fillColor: panel,
+    border: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: BorderSide.none),
+    enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: BorderSide(color: Colors.white.withValues(alpha: .05))),
+    focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: const BorderSide(color: yellow)),
+  );
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    body: SafeArea(
+      child: Center(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 28),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 440),
+            child: Form(
+              key: _formKey,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Center(
+                    child: Container(
+                      width: 76, height: 76,
+                      decoration: BoxDecoration(color: yellow, borderRadius: BorderRadius.circular(25)),
+                      child: const Center(child: Text('M', style: TextStyle(color: Colors.black, fontSize: 48, fontWeight: FontWeight.w900))),
+                    ),
+                  ),
+                  const SizedBox(height: 22),
+                  const Text('مرحباً بك في Mivo', textAlign: TextAlign.center, style: TextStyle(fontSize: 27, fontWeight: FontWeight.w900)),
+                  const SizedBox(height: 8),
+                  Text(_creating ? 'أنشئ حسابك وابدأ التواصل مع أصدقائك' : 'سجّل دخولك للمتابعة', textAlign: TextAlign.center, style: const TextStyle(color: muted)),
+                  const SizedBox(height: 30),
+                  if (_creating) ...[
+                    TextFormField(
+                      controller: _name,
+                      textInputAction: TextInputAction.next,
+                      decoration: _decoration('الاسم الظاهر', Icons.person_outline),
+                      validator: (v) => (v == null || v.trim().length < 2) ? 'اكتب اسماً من حرفين على الأقل' : null,
+                    ),
+                    const SizedBox(height: 14),
+                  ],
+                  TextFormField(
+                    controller: _email,
+                    keyboardType: TextInputType.emailAddress,
+                    textInputAction: TextInputAction.next,
+                    decoration: _decoration('البريد الإلكتروني', Icons.email_outlined),
+                    validator: (v) => (v == null || !v.contains('@')) ? 'أدخل بريداً إلكترونياً صحيحاً' : null,
+                  ),
+                  const SizedBox(height: 14),
+                  TextFormField(
+                    controller: _password,
+                    obscureText: _hidePassword,
+                    onFieldSubmitted: (_) => _busy ? null : _submit(),
+                    decoration: _decoration('كلمة المرور', Icons.lock_outline).copyWith(
+                      suffixIcon: IconButton(
+                        onPressed: () => setState(() => _hidePassword = !_hidePassword),
+                        icon: Icon(_hidePassword ? Icons.visibility_outlined : Icons.visibility_off_outlined, color: muted),
+                      ),
+                    ),
+                    validator: (v) => (v == null || v.length < 6) ? 'كلمة المرور يجب أن تكون 6 أحرف على الأقل' : null,
+                  ),
+                  if (_error != null) ...[
+                    const SizedBox(height: 14),
+                    Text(_error!, textAlign: TextAlign.center, style: const TextStyle(color: Color(0xFFFF7777), height: 1.5)),
+                  ],
+                  const SizedBox(height: 22),
+                  FilledButton(
+                    onPressed: _busy ? null : _submit,
+                    style: FilledButton.styleFrom(backgroundColor: yellow, foregroundColor: Colors.black, minimumSize: const Size.fromHeight(54), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16))),
+                    child: _busy
+                      ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.black))
+                      : Text(_creating ? 'إنشاء الحساب' : 'تسجيل الدخول', style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 16)),
+                  ),
+                  const SizedBox(height: 12),
+                  TextButton(
+                    onPressed: _busy ? null : () => setState(() { _creating = !_creating; _error = null; }),
+                    child: Text(_creating ? 'لديك حساب؟ سجّل الدخول' : 'مستخدم جديد؟ أنشئ حساباً', style: const TextStyle(color: yellow, fontWeight: FontWeight.w700)),
+                  ),
+                  if (!_creating)
+                    TextButton(
+                      onPressed: _busy ? null : () async {
+                        if (_email.text.trim().isEmpty || !_email.text.contains('@')) {
+                          setState(() => _error = 'اكتب بريدك الإلكتروني أولاً لاستعادة كلمة المرور.');
+                          return;
+                        }
+                        try {
+                          await FirebaseAuth.instance.sendPasswordResetEmail(email: _email.text.trim());
+                          if (mounted) setState(() => _error = 'أرسلنا رابط استعادة كلمة المرور إلى بريدك.');
+                        } on FirebaseAuthException catch (e) {
+                          if (mounted) setState(() => _error = _authMessage(e.code));
+                        }
+                      },
+                      child: const Text('نسيت كلمة المرور؟', style: TextStyle(color: muted)),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    ),
   );
 }
 
