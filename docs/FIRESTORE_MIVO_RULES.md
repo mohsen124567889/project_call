@@ -18,7 +18,7 @@ match /mivo_users/{uid} {
   allow read: if mivoSignedIn();
   allow create: if mivoIsMe(uid)
     && request.resource.data.keys().hasOnly([
-      'uid', 'displayName', 'email', 'photoURL', 'createdAt', 'updatedAt'
+      'uid', 'displayName', 'photoURL', 'createdAt', 'updatedAt'
     ])
     && request.resource.data.uid == uid;
   allow update: if mivoIsMe(uid)
