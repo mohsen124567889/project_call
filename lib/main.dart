@@ -288,6 +288,7 @@ class TopBar extends StatelessWidget {
       const Spacer(),
       IconButton(onPressed: () {}, icon: const Icon(Icons.search), style: IconButton.styleFrom(backgroundColor: panel)),
       IconButton(onPressed: () {}, icon: const Icon(Icons.person_add_alt_1), style: IconButton.styleFrom(backgroundColor: panel)),
+      IconButton(onPressed: () => FirebaseAuth.instance.signOut(), icon: const Icon(Icons.logout), style: IconButton.styleFrom(backgroundColor: panel)),
     ]),
   );
 }
