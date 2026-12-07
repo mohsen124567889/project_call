@@ -305,64 +305,155 @@ class Avatar extends StatelessWidget {
   );
 }
 
-class _Chats extends StatelessWidget {
+class _Chats extends StatefulWidget {
   const _Chats();
-  static const people = [
-    ['سارة', 'أرسل صورة', '2 د', 'S'],
-    ['محمد', 'مكالمة فائتة', '15 د', 'M'],
-    ['الأصدقاء', 'أحمد: وينكم؟', '32 د', 'A'],
-    ['ليان', 'اضغط للمشاهدة', '1 س', 'L'],
-    ['خالد', 'تم استلام الرسالة', '3 س', 'K'],
-  ];
   @override
-  Widget build(BuildContext context) => Column(children: [
-    const TopBar('الدردشة'),
-    Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 18),
-      child: TextField(decoration: InputDecoration(
-        hintText: 'ابحث عن صديق أو محادثة',
-        hintStyle: const TextStyle(color: muted),
-        prefixIcon: const Icon(Icons.search, color: muted),
-        filled: true, fillColor: panel,
-        border: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: BorderSide.none),
+  State<_Chats> createState() => _ChatsState();
+}
+
+class _ChatsState extends State<_Chats> {
+  final _search = TextEditingController();
+  String _term = '';
+  bool _working = false;
+  String? _notice;
+  User get _me => FirebaseAuth.instance.currentUser!;
+
+  @override
+  void dispose() { _search.dispose(); super.dispose(); }
+
+  Future<void> _sendRequest(DocumentSnapshot<Map<String, dynamic>> person) async {
+    final data = person.data() ?? {};
+    final otherId = person.id;
+    if (otherId == _me.uid) return;
+    setState(() { _working = true; _notice = null; });
+    try {
+      final id = '\${_me.uid}_$otherId';
+      await FirebaseFirestore.instance.collection('mivo_friend_requests').doc(id).set({
+        'fromUid': _me.uid, 'toUid': otherId,
+        'fromName': _me.displayName ?? 'مستخدم Mivo',
+        'toName': data['displayName'] ?? 'مستخدم Mivo',
+        'status': 'pending', 'createdAt': FieldValue.serverTimestamp(),
+      });
+      if (mounted) setState(() => _notice = 'تم إرسال طلب الصداقة.');
+    } on FirebaseException catch (e) {
+      if (mounted) setState(() => _notice = e.code == 'permission-denied'
+        ? 'قواعد Firestore الخاصة بـ Mivo تحتاج إلى النشر.' : 'تعذر إرسال الطلب. حاول مرة أخرى.');
+    } finally { if (mounted) setState(() => _working = false); }
+  }
+
+  Future<void> _respond(DocumentSnapshot<Map<String, dynamic>> request, bool accept) async {
+    final data = request.data() ?? {};
+    final fromUid = data['fromUid'] as String?;
+    if (fromUid == null) return;
+    setState(() { _working = true; _notice = null; });
+    try {
+      final db = FirebaseFirestore.instance;
+      final myProfile = await db.collection('mivo_users').doc(_me.uid).get();
+      final theirProfile = await db.collection('mivo_users').doc(fromUid).get();
+      final myData = myProfile.data() ?? {}, theirData = theirProfile.data() ?? {};
+      final batch = db.batch();
+      batch.update(request.reference, {'status': accept ? 'accepted' : 'rejected', 'respondedAt': FieldValue.serverTimestamp()});
+      if (accept) {
+        batch.set(db.collection('mivo_friends').doc(_me.uid).collection('contacts').doc(fromUid), {
+          'uid': fromUid, 'displayName': theirData['displayName'] ?? data['fromName'] ?? 'مستخدم Mivo',
+          'photoURL': theirData['photoURL'], 'createdAt': FieldValue.serverTimestamp(),
+        });
+        batch.set(db.collection('mivo_friends').doc(fromUid).collection('contacts').doc(_me.uid), {
+          'uid': _me.uid, 'displayName': myData['displayName'] ?? _me.displayName ?? 'مستخدم Mivo',
+          'photoURL': myData['photoURL'], 'createdAt': FieldValue.serverTimestamp(),
+        });
+      }
+      await batch.commit();
+      if (mounted) setState(() => _notice = accept ? 'أصبحتما صديقين في Mivo.' : 'تم رفض الطلب.');
+    } on FirebaseException {
+      if (mounted) setState(() => _notice = 'تعذر تحديث الطلب. تحقق من قواعد Firestore.');
+    } finally { if (mounted) setState(() => _working = false); }
+  }
+
+  Widget _heading(String title, {String? trailing}) => Padding(
+    padding: const EdgeInsets.fromLTRB(20, 16, 20, 8),
+    child: Row(children: [Text(title, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold)), const Spacer(),
+      if (trailing != null) Text(trailing, style: const TextStyle(color: muted, fontSize: 12))]),
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final db = FirebaseFirestore.instance, uid = _me.uid;
+    return Column(children: [
+      const TopBar('Mivo'),
+      Padding(padding: const EdgeInsets.symmetric(horizontal: 18), child: TextField(
+        controller: _search, onChanged: (v) => setState(() => _term = v.trim()),
+        decoration: InputDecoration(hintText: 'ابحث عن مستخدمين بالاسم', hintStyle: const TextStyle(color: muted),
+          prefixIcon: const Icon(Icons.search, color: muted), filled: true, fillColor: panel,
+          border: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: BorderSide.none)),
       )),
-    ),
-    const SizedBox(height: 16),
-    SizedBox(height: 92, child: ListView(
-      scrollDirection: Axis.horizontal,
-      padding: const EdgeInsets.symmetric(horizontal: 14),
-      children: const [
-        _StoryAvatar('قصتي', '+', add: true),
-        _StoryAvatar('سارة', 'S', ring: true),
-        _StoryAvatar('محمد', 'M', ring: true),
-        _StoryAvatar('ليان', 'L', ring: true),
-        _StoryAvatar('خالد', 'K'),
-        _StoryAvatar('نورة', 'N', ring: true),
+      if (_notice != null) Padding(padding: const EdgeInsets.fromLTRB(18, 8, 18, 0),
+        child: Text(_notice!, style: const TextStyle(color: yellow, fontSize: 12))),
+      if (_term.isNotEmpty) ...[
+        _heading('نتائج البحث'),
+        Expanded(child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+          stream: db.collection('mivo_users').orderBy('displayName')
+            .startAt([_term]).endAt(['$_term\uf8ff']).limit(25).snapshots(),
+          builder: (context, snapshot) {
+            if (snapshot.hasError) return const Center(child: Text('تعذر البحث. تحقق من قواعد Firestore.', style: TextStyle(color: muted)));
+            if (!snapshot.hasData) return const Center(child: CircularProgressIndicator(color: yellow));
+            final people = snapshot.data!.docs.where((d) => d.id != uid).toList();
+            if (people.isEmpty) return const Center(child: Text('لا توجد نتائج بهذا الاسم.', style: TextStyle(color: muted)));
+            return ListView.separated(itemCount: people.length,
+              separatorBuilder: (_, __) => const Divider(height: 1, indent: 82, color: Color(0xFF22242A)),
+              itemBuilder: (context, i) {
+                final p = people[i], name = (p.data()['displayName'] ?? 'مستخدم Mivo').toString();
+                return ListTile(leading: Avatar(name.isEmpty ? 'M' : name.characters.first.toUpperCase()),
+                  title: Text(name, style: const TextStyle(fontWeight: FontWeight.w700)),
+                  subtitle: const Text('مستخدم حقيقي في Mivo', style: TextStyle(color: muted, fontSize: 12)),
+                  trailing: IconButton(onPressed: _working ? null : () => _sendRequest(p),
+                    icon: const Icon(Icons.person_add_alt_1, color: yellow), tooltip: 'إرسال طلب صداقة'));
+              });
+          },
+        )),
+      ] else ...[
+        _heading('طلبات الصداقة الواردة'),
+        SizedBox(height: 155, child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+          stream: db.collection('mivo_friend_requests').where('toUid', isEqualTo: uid)
+            .where('status', isEqualTo: 'pending').orderBy('createdAt', descending: true).limit(20).snapshots(),
+          builder: (context, snapshot) {
+            if (snapshot.hasError) return const Center(child: Text('طلبات الصداقة غير متاحة حتى الآن.', style: TextStyle(color: muted, fontSize: 12)));
+            if (!snapshot.hasData) return const Center(child: CircularProgressIndicator(color: yellow));
+            final requests = snapshot.data!.docs;
+            if (requests.isEmpty) return const Center(child: Text('لا توجد طلبات جديدة.', style: TextStyle(color: muted)));
+            return ListView.builder(itemCount: requests.length, itemBuilder: (context, i) {
+              final r = requests[i], d = r.data(), name = (d['fromName'] ?? 'مستخدم Mivo').toString();
+              return ListTile(dense: true, leading: Avatar(name.isEmpty ? 'M' : name.characters.first.toUpperCase(), size: 42),
+                title: Text(name), trailing: Wrap(spacing: 2, children: [
+                  IconButton(onPressed: _working ? null : () => _respond(r, true), icon: const Icon(Icons.check_circle, color: Colors.greenAccent)),
+                  IconButton(onPressed: _working ? null : () => _respond(r, false), icon: const Icon(Icons.cancel_outlined, color: Colors.redAccent)),
+                ]));
+            });
+          },
+        )),
+        _heading('أصدقاؤك', trailing: 'حسابات حقيقية'),
+        Expanded(child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+          stream: db.collection('mivo_friends').doc(uid).collection('contacts').orderBy('displayName').snapshots(),
+          builder: (context, snapshot) {
+            if (snapshot.hasError) return const Center(child: Text('تعذر تحميل الأصدقاء.', style: TextStyle(color: muted)));
+            if (!snapshot.hasData) return const Center(child: CircularProgressIndicator(color: yellow));
+            final friends = snapshot.data!.docs;
+            if (friends.isEmpty) return const Center(child: Padding(padding: EdgeInsets.all(24),
+              child: Text('ابحث عن أصدقائك بالاسم وأرسل لهم طلب صداقة ليظهروا هنا.', textAlign: TextAlign.center, style: TextStyle(color: muted, height: 1.6))));
+            return ListView.separated(itemCount: friends.length,
+              separatorBuilder: (_, __) => const Divider(height: 1, indent: 82, color: Color(0xFF22242A)),
+              itemBuilder: (context, i) {
+                final f = friends[i].data(), name = (f['displayName'] ?? 'مستخدم Mivo').toString();
+                return ListTile(leading: Avatar(name.isEmpty ? 'M' : name.characters.first.toUpperCase()),
+                  title: Text(name, style: const TextStyle(fontWeight: FontWeight.w700)),
+                  subtitle: const Text('صديقك على Mivo', style: TextStyle(color: muted, fontSize: 12)),
+                  trailing: const Icon(Icons.chat_bubble_outline, color: yellow));
+              });
+          },
+        )),
       ],
-    )),
-    const Padding(
-      padding: EdgeInsets.fromLTRB(20, 12, 20, 8),
-      child: Row(children: [Text('الأصدقاء', style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold)), Spacer(), Text('الأحدث', style: TextStyle(color: muted, fontSize: 12))]),
-    ),
-    Expanded(child: ListView.separated(
-      itemCount: people.length,
-      separatorBuilder: (_, __) => const Divider(height: 1, indent: 82, color: Color(0xFF22242A)),
-      itemBuilder: (context, i) {
-        final p = people[i];
-        return ListTile(
-          contentPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 5),
-          leading: Avatar(p[3]),
-          title: Text(p[0], style: const TextStyle(fontWeight: FontWeight.w700)),
-          subtitle: Padding(padding: const EdgeInsets.only(top: 5), child: Text(p[1], style: const TextStyle(color: muted, fontSize: 13))),
-          trailing: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-            Text(p[2], style: const TextStyle(color: muted, fontSize: 11)),
-            const SizedBox(height: 8), const Icon(Icons.camera_alt_outlined, size: 20, color: yellow),
-          ]),
-          onTap: () => ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('سيتم ربط المحادثات الحقيقية في المرحلة القادمة'))),
-        );
-      },
-    )),
-  ]);
+    ]);
+  }
 }
 
 class _StoryAvatar extends StatelessWidget {
