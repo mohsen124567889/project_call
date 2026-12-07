@@ -95,7 +95,6 @@ class _AuthScreenState extends State<AuthScreen> {
           await FirebaseFirestore.instance.collection('mivo_users').doc(user.uid).set({
             'uid': user.uid,
             'displayName': _name.text.trim(),
-            'email': user.email,
             'photoURL': null,
             'createdAt': FieldValue.serverTimestamp(),
             'updatedAt': FieldValue.serverTimestamp(),
