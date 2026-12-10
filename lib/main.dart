@@ -4,21 +4,17 @@ import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:speech_to_text/speech_to_text.dart' as stt;
 import 'package:flutter_tts/flutter_tts.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 const apiUrl = 'https://chatbot.mohsenmosen213.workers.dev/';
-const bg = Color(0xFF080B12);
-const panel = Color(0xFF121927);
-const panel2 = Color(0xFF1B2638);
-const accent = Color(0xFF8B7CFF);
-const cyan = Color(0xFF53D6E8);
-const muted = Color(0xFF9AA8BC);
+const bg = Color(0xFF080B12), panel = Color(0xFF121927), panel2 = Color(0xFF1B2638);
+const accent = Color(0xFF8B7CFF), cyan = Color(0xFF53D6E8), muted = Color(0xFF9AA8BC);
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
   SystemChrome.setSystemUIOverlayStyle(const SystemUiOverlayStyle(
     statusBarColor: bg, systemNavigationBarColor: bg,
-    statusBarIconBrightness: Brightness.light,
-    systemNavigationBarIconBrightness: Brightness.light,
+    statusBarIconBrightness: Brightness.light, systemNavigationBarIconBrightness: Brightness.light,
   ));
   runApp(const MAiApp());
 }
@@ -28,11 +24,9 @@ class MAiApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) => MaterialApp(
     title: 'M AI', debugShowCheckedModeBanner: false,
-    theme: ThemeData(
-      brightness: Brightness.dark, scaffoldBackgroundColor: bg,
+    theme: ThemeData(brightness: Brightness.dark, scaffoldBackgroundColor: bg,
       colorScheme: const ColorScheme.dark(primary: accent, surface: panel),
-      useMaterial3: true, fontFamily: 'sans-serif',
-    ),
+      useMaterial3: true, fontFamily: 'sans-serif'),
     home: const ChatPage(),
   );
 }
@@ -40,7 +34,28 @@ class MAiApp extends StatelessWidget {
 class ChatMessage {
   final String text;
   final bool user;
-  const ChatMessage(this.text, this.user);
+  final DateTime time;
+  const ChatMessage(this.text, this.user, this.time);
+  Map<String, dynamic> toJson() => {'text': text, 'user': user, 'time': time.toIso8601String()};
+  factory ChatMessage.fromJson(Map<String, dynamic> j) => ChatMessage(
+    j['text']?.toString() ?? '', j['user'] == true,
+    DateTime.tryParse(j['time']?.toString() ?? '') ?? DateTime.now());
+}
+
+class SavedChat {
+  final String id, title;
+  final DateTime updated;
+  final List<ChatMessage> messages;
+  const SavedChat(this.id, this.title, this.updated, this.messages);
+  Map<String, dynamic> toJson() => {
+    'id': id, 'title': title, 'updated': updated.toIso8601String(),
+    'messages': messages.map((m) => m.toJson()).toList()};
+  factory SavedChat.fromJson(Map<String, dynamic> j) => SavedChat(
+    j['id']?.toString() ?? DateTime.now().microsecondsSinceEpoch.toString(),
+    j['title']?.toString() ?? 'محادثة جديدة',
+    DateTime.tryParse(j['updated']?.toString() ?? '') ?? DateTime.now(),
+    (j['messages'] as List? ?? []).whereType<Map>()
+      .map((m) => ChatMessage.fromJson(Map<String, dynamic>.from(m))).toList());
 }
 
 class ChatPage extends StatefulWidget {
@@ -50,32 +65,82 @@ class ChatPage extends StatefulWidget {
 }
 
 class _ChatPageState extends State<ChatPage> {
-  final controller = TextEditingController();
-  final scroll = ScrollController();
+  final input = TextEditingController(), listScroll = ScrollController();
   final speech = stt.SpeechToText();
   final tts = FlutterTts();
-  final messages = <ChatMessage>[
-    const ChatMessage('مرحباً بك، أنا M AI. كيف أقدر أساعدك اليوم؟', false),
-  ];
-  bool loading = false;
-  bool listening = false;
-  bool speechReady = false;
-  bool voiceMode = false;
+  final messages = <ChatMessage>[];
+  final chats = <SavedChat>[];
+  int tab = 0;
+  bool loading = false, listening = false, speechReady = false;
+  bool voiceMode = false, autoRead = true, speaking = false;
+  String currentId = DateTime.now().microsecondsSinceEpoch.toString();
 
   @override
   void initState() {
     super.initState();
+    messages.add(ChatMessage('مرحباً بك، أنا M AI. اسألني أو تحدث معي، وسأساعدك قدر استطاعتي.', false, DateTime.now()));
+    _load();
     _initVoice();
+  }
+
+  Future<void> _load() async {
+    try {
+      final p = await SharedPreferences.getInstance();
+      final raw = p.getString('mai_chats_v2');
+      final settings = p.getString('mai_settings_v2');
+      if (raw != null) {
+        final data = jsonDecode(raw);
+        if (data is List) {
+          chats..clear()..addAll(data.whereType<Map>()
+            .map((e) => SavedChat.fromJson(Map<String, dynamic>.from(e))));
+        }
+      }
+      if (settings != null) {
+        final s = jsonDecode(settings);
+        if (s is Map) { voiceMode = s['voice'] == true; autoRead = s['autoRead'] != false; }
+      }
+      chats.sort((a, b) => b.updated.compareTo(a.updated));
+      if (chats.isNotEmpty) {
+        currentId = chats.first.id;
+        messages..clear()..addAll(chats.first.messages);
+      }
+    } catch (_) {}
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _persist() async {
+    try {
+      final p = await SharedPreferences.getInstance();
+      await p.setString('mai_chats_v2', jsonEncode(chats.map((c) => c.toJson()).toList()));
+      await p.setString('mai_settings_v2', jsonEncode({'voice': voiceMode, 'autoRead': autoRead}));
+    } catch (_) {}
+  }
+
+  Future<void> _saveChat() async {
+    if (!messages.any((m) => m.user)) return;
+    String title = 'محادثة جديدة';
+    for (final m in messages) {
+      if (m.user) {
+        title = m.text.length > 38 ? m.text.substring(0, 38) + '…' : m.text;
+        break;
+      }
+    }
+    final item = SavedChat(currentId, title, DateTime.now(), List<ChatMessage>.from(messages));
+    final i = chats.indexWhere((c) => c.id == currentId);
+    if (i >= 0) { chats[i] = item; } else { chats.insert(0, item); }
+    chats.sort((a, b) => b.updated.compareTo(a.updated));
+    if (chats.length > 60) chats.removeRange(60, chats.length);
+    await _persist();
   }
 
   Future<void> _initVoice() async {
     try {
       speechReady = await speech.initialize(
-        onStatus: (status) { if (mounted) setState(() => listening = speech.isListening); },
-        onError: (error) { if (mounted) setState(() => listening = false); },
-      );
+        onStatus: (_) { if (mounted) setState(() => listening = speech.isListening); },
+        onError: (_) { if (mounted) setState(() => listening = false); });
       await tts.setLanguage('ar-SA');
       await tts.setSpeechRate(0.46);
+      await tts.setVolume(1);
       if (mounted) setState(() {});
     } catch (_) {}
   }
@@ -83,106 +148,92 @@ class _ChatPageState extends State<ChatPage> {
   Future<void> _listen() async {
     if (!speechReady) {
       await _initVoice();
-      if (!speechReady) {
-        _notice('تعذر تشغيل التعرف على الصوت. تحقق من إذن الميكروفون.');
-        return;
-      }
+      if (!speechReady) { _notice('تعذر تشغيل الميكروفون. تحقق من إذن التسجيل.'); return; }
     }
     if (speech.isListening) {
       await speech.stop();
       if (mounted) setState(() => listening = false);
       return;
     }
-    await speech.listen(
-      localeId: 'ar_SA',
-      onResult: (result) {
-        if (!mounted) return;
-        setState(() => controller.text = result.recognizedWords);
-        controller.selection = TextSelection.fromPosition(
-          TextPosition(offset: controller.text.length));
-        if (result.finalResult && voiceMode && controller.text.trim().isNotEmpty) {
-          _send();
-        }
-      },
-    );
+    await speech.listen(localeId: 'ar_SA', onResult: (r) {
+      if (!mounted) return;
+      setState(() => input.text = r.recognizedWords);
+      input.selection = TextSelection.fromPosition(TextPosition(offset: input.text.length));
+    });
     if (mounted) setState(() => listening = true);
   }
 
-  Future<void> _say(String text) async {
+  Future<void> _speak(String text) async {
     try {
-      await tts.stop();
+      if (speaking) {
+        await tts.stop();
+        if (mounted) setState(() => speaking = false);
+        return;
+      }
+      if (mounted) setState(() => speaking = true);
+      tts.setCompletionHandler(() { if (mounted) setState(() => speaking = false); });
+      tts.setCancelHandler(() { if (mounted) setState(() => speaking = false); });
       await tts.speak(text);
-    } catch (_) { _notice('ميزة القراءة الصوتية غير متاحة على الجهاز حالياً.'); }
+    } catch (_) { if (mounted) setState(() => speaking = false); }
   }
 
-  String _extract(dynamic data) {
-    if (data is String) return data;
-    if (data is Map) {
-      for (final key in ['reply', 'response', 'answer', 'message', 'text', 'output', 'content']) {
-        final value = data[key];
-        if (value is String && value.trim().isNotEmpty) return value;
-        if (value is Map) {
-          final nested = _extract(value);
-          if (nested.isNotEmpty) return nested;
-        }
+  String _extract(dynamic d) {
+    if (d is String) return d;
+    if (d is Map) {
+      for (final k in ['reply','response','answer','message','text','output','content']) {
+        final v = d[k];
+        if (v is String && v.trim().isNotEmpty) return v;
+        if (v is Map) { final nested = _extract(v); if (nested.isNotEmpty) return nested; }
       }
-      if (data['choices'] is List && (data['choices'] as List).isNotEmpty) {
-        final first = data['choices'][0];
-        if (first is Map) {
-          final msg = first['message'];
+      if (d['choices'] is List && (d['choices'] as List).isNotEmpty) {
+        final f = d['choices'][0];
+        if (f is Map) {
+          final msg = f['message'];
           if (msg is Map && msg['content'] is String) return msg['content'];
-          if (first['text'] is String) return first['text'];
+          if (f['text'] is String) return f['text'];
         }
       }
-      if (data['candidates'] is List && (data['candidates'] as List).isNotEmpty) {
-        final candidate = data['candidates'][0];
-        if (candidate is Map) {
-          final content = candidate['content'];
-          if (content is Map && content['parts'] is List) {
-            return (content['parts'] as List)
-              .whereType<Map>().map((p) => p['text']?.toString() ?? '').join('\n');
-          }
+      if (d['candidates'] is List && (d['candidates'] as List).isNotEmpty) {
+        final c = d['candidates'][0];
+        if (c is Map && c['content'] is Map && c['content']['parts'] is List) {
+          return (c['content']['parts'] as List).whereType<Map>()
+            .map((x) => x['text']?.toString() ?? '').join('\n');
         }
       }
     }
     return '';
   }
 
-  Future<void> _send() async {
-    final prompt = controller.text.trim();
+  Future<void> _send([String? promptOverride]) async {
+    final prompt = (promptOverride ?? input.text).trim();
     if (prompt.isEmpty || loading) return;
-    controller.clear();
+    input.clear();
     FocusScope.of(context).unfocus();
-    setState(() { messages.add(ChatMessage(prompt, true)); loading = true; });
+    final history = List<ChatMessage>.from(messages);
+    setState(() { messages.add(ChatMessage(prompt, true, DateTime.now())); loading = true; });
     _scrollDown();
     try {
-      final response = await http.post(
-        Uri.parse(apiUrl),
+      final res = await http.post(Uri.parse(apiUrl),
         headers: {'Content-Type': 'application/json', 'Accept': 'application/json'},
         body: jsonEncode({
-          'message': prompt,
-          'prompt': prompt,
-          'history': messages.take(messages.length - 1).map((m) => {
-            'role': m.user ? 'user' : 'assistant', 'content': m.text,
-          }).toList(),
-        }),
-      ).timeout(const Duration(seconds: 45));
-      if (response.statusCode < 200 || response.statusCode >= 300) {
-        throw Exception('HTTP ' + response.statusCode.toString());
-      }
+          'message': prompt, 'prompt': prompt,
+          'history': history.map((m) => {'role': m.user ? 'user' : 'assistant', 'content': m.text}).toList(),
+        })).timeout(const Duration(seconds: 55));
+      if (res.statusCode < 200 || res.statusCode >= 300) throw Exception('HTTP ' + res.statusCode.toString());
       dynamic decoded;
-      try { decoded = jsonDecode(response.body); } catch (_) { decoded = response.body; }
+      try { decoded = jsonDecode(res.body); } catch (_) { decoded = res.body; }
       final answer = _extract(decoded);
-      if (answer.isEmpty) {
-        throw Exception('صيغة الرد من الخادم غير معروفة');
+      if (answer.trim().isEmpty) throw Exception('صيغة الرد من الخادم غير معروفة');
+      if (mounted) {
+        setState(() => messages.add(ChatMessage(answer, false, DateTime.now())));
+        await _saveChat();
       }
-      if (mounted) setState(() => messages.add(ChatMessage(answer, false)));
-      if (voiceMode) await _say(answer);
+      if (voiceMode && autoRead) await _speak(answer);
     } catch (e) {
-      if (mounted) setState(() => messages.add(ChatMessage(
-        'ما قدرت أتصل بالمساعد الآن. تأكد من اتصال الإنترنت وأن واجهة الخادم تستقبل POST بصيغة JSON.\nالتفاصيل: ' + e.toString(),
-        false,
-      )));
+      if (mounted) {
+        setState(() => messages.add(ChatMessage('تعذر الوصول للمساعد الآن. تحقق من الإنترنت وحاول مرة أخرى.\nالتفاصيل: ' + e.toString(), false, DateTime.now())));
+        await _saveChat();
+      }
     } finally {
       if (mounted) { setState(() => loading = false); _scrollDown(); }
     }
@@ -190,187 +241,313 @@ class _ChatPageState extends State<ChatPage> {
 
   void _scrollDown() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (scroll.hasClients) scroll.animateTo(
-        scroll.position.maxScrollExtent + 140,
+      if (listScroll.hasClients) listScroll.animateTo(listScroll.position.maxScrollExtent + 140,
         duration: const Duration(milliseconds: 260), curve: Curves.easeOut);
     });
   }
 
-  void _notice(String value) {
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-      content: Text(value, textAlign: TextAlign.right),
-      backgroundColor: panel2,
-    ));
+  void _notice(String s) {
+    if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      content: Text(s, textAlign: TextAlign.right), backgroundColor: panel2));
   }
 
-  void _openVoice() {
-    setState(() => voiceMode = !voiceMode);
-    _notice(voiceMode ? 'وضع المحادثة الصوتية مفعّل: تحدث ثم أرسل، وسيُقرأ الرد.' : 'تم إيقاف وضع المحادثة الصوتية.');
+  Future<void> _newChat() async {
+    await _saveChat(); await speech.stop(); await tts.stop();
+    setState(() {
+      currentId = DateTime.now().microsecondsSinceEpoch.toString();
+      messages..clear()..add(ChatMessage('محادثة جديدة جاهزة. وش حاب نبدأ فيه؟', false, DateTime.now()));
+      tab = 0; loading = false; listening = false;
+    });
+    _scrollDown();
+  }
+
+  Future<void> _openChat(SavedChat c) async {
+    await _saveChat(); await speech.stop(); await tts.stop();
+    setState(() { currentId = c.id; messages..clear()..addAll(c.messages); tab = 0; });
+    _scrollDown();
+  }
+
+  Future<void> _deleteChat(SavedChat c) async {
+    chats.removeWhere((x) => x.id == c.id);
+    if (currentId == c.id) {
+      currentId = DateTime.now().microsecondsSinceEpoch.toString();
+      messages..clear()..add(ChatMessage('محادثة جديدة جاهزة.', false, DateTime.now()));
+    }
+    await _persist();
+    if (mounted) setState(() {});
+  }
+
+  void _info(String title, String body) {
+    showDialog<void>(context: context, builder: (ctx) => AlertDialog(
+      backgroundColor: panel, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
+      icon: const Icon(Icons.auto_awesome, color: cyan, size: 30),
+      title: Text(title, textAlign: TextAlign.center),
+      content: Text(body, textAlign: TextAlign.center,
+        style: const TextStyle(color: muted, height: 1.6)),
+      actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('حسناً'))]));
   }
 
   @override
   void dispose() {
-    controller.dispose(); scroll.dispose(); speech.stop(); tts.stop();
-    super.dispose();
+    input.dispose(); listScroll.dispose(); speech.stop(); tts.stop(); super.dispose();
   }
 
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
-      backgroundColor: bg, elevation: 0, centerTitle: false,
+      backgroundColor: bg, elevation: 0,
       title: Row(children: [
-        Container(
-          width: 40, height: 40,
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(14),
-            gradient: const LinearGradient(colors: [accent, cyan], begin: Alignment.topLeft, end: Alignment.bottomRight),
-            boxShadow: [BoxShadow(color: accent.withValues(alpha: .28), blurRadius: 16)],
-          ),
-          child: const Center(child: Text('M', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 25))),
+        Container(width: 40, height: 40,
+          decoration: BoxDecoration(borderRadius: BorderRadius.circular(14),
+            gradient: const LinearGradient(colors: [accent, cyan]),
+            boxShadow: [BoxShadow(color: accent.withValues(alpha: .25), blurRadius: 15)]),
+          child: const Center(child: Text('M', style: TextStyle(fontSize: 25, fontWeight: FontWeight.w900))),
         ),
-        const SizedBox(width: 11),
+        const SizedBox(width: 10),
         const Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text('M AI', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 19)),
+          Text('M AI', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800)),
           Text('مساعدك الذكي', style: TextStyle(fontSize: 11, color: muted)),
         ]),
       ]),
-      actions: [
-        IconButton(onPressed: () => setState(() => messages
-          ..clear()..add(const ChatMessage('بدأنا محادثة جديدة. كيف أقدر أساعدك؟', false))),
-          icon: const Icon(Icons.add_comment_outlined, color: muted)),
-        const SizedBox(width: 6),
-      ],
+      actions: [if (tab == 0) IconButton(tooltip: 'محادثة جديدة', onPressed: _newChat,
+        icon: const Icon(Icons.add_comment_outlined, color: muted))],
     ),
-    body: Column(children: [
-      Container(
-        margin: const EdgeInsets.fromLTRB(16, 4, 16, 10),
-        padding: const EdgeInsets.all(15),
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(20),
-          gradient: LinearGradient(colors: [accent.withValues(alpha: .18), cyan.withValues(alpha: .07)]),
-          border: Border.all(color: accent.withValues(alpha: .22)),
-        ),
-        child: Row(children: [
-          const Icon(Icons.auto_awesome, color: cyan, size: 22),
-          const SizedBox(width: 10),
-          const Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text('مساحة أفكارك تبدأ هنا', style: TextStyle(fontWeight: FontWeight.w700)),
-            SizedBox(height: 3),
-            Text('اسأل، اكتب، أو تحدث مع M AI', style: TextStyle(color: muted, fontSize: 12)),
-          ])),
-          IconButton(
-            tooltip: 'وضع المحادثة الصوتية',
-            onPressed: _openVoice,
-            icon: Icon(voiceMode ? Icons.graphic_eq : Icons.headphones,
-              color: voiceMode ? cyan : Colors.white70),
-          ),
-        ]),
-      ),
-      Expanded(child: ListView.builder(
-        controller: scroll, padding: const EdgeInsets.fromLTRB(14, 8, 14, 18),
-        itemCount: messages.length + (loading ? 1 : 0),
-        itemBuilder: (context, index) {
-          if (index == messages.length) return const _Typing();
-          final m = messages[index];
-          return _Bubble(message: m, onSpeak: m.user ? null : () => _say(m.text));
-        },
-      )),
-      if (voiceMode)
-        Padding(
-          padding: const EdgeInsets.only(bottom: 7),
-          child: Text(listening ? 'أستمع إليك الآن...' : 'اضغط الميكروفون وتحدث بالعربية',
-            style: const TextStyle(color: cyan, fontSize: 12)),
-        ),
-      SafeArea(top: false, child: Container(
-        padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
-        decoration: const BoxDecoration(
-          color: panel, border: Border(top: BorderSide(color: Color(0xFF263246))),
-        ),
-        child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
-          IconButton(
-            onPressed: _listen,
-            style: IconButton.styleFrom(
-              backgroundColor: listening ? const Color(0xFF9E4055) : panel2,
-              fixedSize: const Size(46, 46)),
-            icon: Icon(listening ? Icons.mic : Icons.mic_none, color: Colors.white),
-          ),
-          const SizedBox(width: 7),
-          Expanded(child: TextField(
-            controller: controller, minLines: 1, maxLines: 5,
-            textDirection: TextDirection.rtl, textInputAction: TextInputAction.newline,
-            decoration: InputDecoration(
-              hintText: 'اكتب رسالتك هنا...', hintStyle: const TextStyle(color: muted, fontSize: 14),
-              filled: true, fillColor: bg,
-              contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
-              border: OutlineInputBorder(borderRadius: BorderRadius.circular(17), borderSide: BorderSide.none),
-            ),
-            onSubmitted: (_) => _send(),
-          )),
-          const SizedBox(width: 7),
-          IconButton(
-            onPressed: loading ? null : _send,
-            style: IconButton.styleFrom(
-              backgroundColor: accent, fixedSize: const Size(48, 48)),
-            icon: const Icon(Icons.arrow_upward_rounded, color: Colors.white),
-          ),
-        ]),
-      )),
-    ]),
+    body: IndexedStack(index: tab, children: [_chatView(), _discoverView(), _historyView(), _settingsView()]),
+    bottomNavigationBar: NavigationBar(
+      selectedIndex: tab, backgroundColor: panel,
+      indicatorColor: accent.withValues(alpha: .2),
+      onDestinationSelected: (v) => setState(() => tab = v),
+      destinations: const [
+        NavigationDestination(icon: Icon(Icons.chat_bubble_outline), selectedIcon: Icon(Icons.chat_bubble), label: 'المحادثة'),
+        NavigationDestination(icon: Icon(Icons.auto_awesome_outlined), selectedIcon: Icon(Icons.auto_awesome), label: 'اكتشف'),
+        NavigationDestination(icon: Icon(Icons.history), selectedIcon: Icon(Icons.manage_history), label: 'السجل'),
+        NavigationDestination(icon: Icon(Icons.tune), label: 'الإعدادات'),
+      ]),
   );
+
+  Widget _chatView() => Column(children: [
+    Container(margin: const EdgeInsets.fromLTRB(15, 4, 15, 9), padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(borderRadius: BorderRadius.circular(20),
+        gradient: LinearGradient(colors: [accent.withValues(alpha: .18), cyan.withValues(alpha: .06)]),
+        border: Border.all(color: accent.withValues(alpha: .22))),
+      child: Row(children: [
+        const Icon(Icons.auto_awesome, color: cyan, size: 22), const SizedBox(width: 10),
+        const Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text('مساحة أفكارك تبدأ هنا', style: TextStyle(fontWeight: FontWeight.w700)),
+          SizedBox(height: 3), Text('اسأل، اكتب، أو تحدث مع M AI', style: TextStyle(color: muted, fontSize: 12)),
+        ])),
+        IconButton(onPressed: () { setState(() => voiceMode = !voiceMode); _persist();
+          _notice(voiceMode ? 'وضع التحدث والاستماع مفعّل.' : 'تم إيقاف وضع الصوت.'); },
+          icon: Icon(voiceMode ? Icons.graphic_eq : Icons.headphones, color: voiceMode ? cyan : Colors.white70)),
+      ])),
+    if (messages.length <= 1 && !loading) Padding(
+      padding: const EdgeInsets.fromLTRB(14, 0, 14, 5),
+      child: Wrap(spacing: 7, runSpacing: 5, children: [
+        _Quick('اشرح لي موضوعاً', Icons.school_outlined, () => _send('اشرح لي موضوعاً بطريقة مبسطة مع أمثلة.')),
+        _Quick('ساعدني في الكتابة', Icons.edit_note, () => _send('ساعدني في كتابة نص مرتب واحترافي.')),
+        _Quick('اكتب لي كوداً', Icons.code, () => _send('ساعدني في كتابة كود وشرح تشغيله.')),
+      ])),
+    Expanded(child: ListView.builder(controller: listScroll, padding: const EdgeInsets.fromLTRB(14, 3, 14, 15),
+      itemCount: messages.length + (loading ? 1 : 0),
+      itemBuilder: (ctx, i) {
+        if (i == messages.length) return const _Typing();
+        final m = messages[i];
+        return _Bubble(message: m,
+          onCopy: () { Clipboard.setData(ClipboardData(text: m.text)); _notice('تم نسخ النص.'); },
+          onSpeak: m.user ? null : () => _speak(m.text));
+      })),
+    if (voiceMode) Padding(padding: const EdgeInsets.only(bottom: 6),
+      child: Text(listening ? 'أستمع إليك الآن...' : 'تحدث بالعربية ثم أرسل رسالتك',
+        style: const TextStyle(color: cyan, fontSize: 12))),
+    SafeArea(top: false, child: Container(
+      padding: const EdgeInsets.fromLTRB(9, 8, 9, 8),
+      decoration: const BoxDecoration(color: panel, border: Border(top: BorderSide(color: Color(0xFF263246)))),
+      child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+        IconButton(onPressed: _listen, tooltip: 'الميكروفون',
+          style: IconButton.styleFrom(backgroundColor: listening ? const Color(0xFF9E4055) : panel2, fixedSize: const Size(45, 47)),
+          icon: Icon(listening ? Icons.mic : Icons.mic_none, color: Colors.white)),
+        const SizedBox(width: 5),
+        Expanded(child: TextField(controller: input, minLines: 1, maxLines: 5,
+          textDirection: TextDirection.rtl, decoration: InputDecoration(
+            hintText: 'اكتب رسالتك هنا...', hintStyle: const TextStyle(color: muted, fontSize: 14),
+            filled: true, fillColor: bg, contentPadding: const EdgeInsets.symmetric(horizontal: 15, vertical: 13),
+            border: OutlineInputBorder(borderRadius: BorderRadius.circular(17), borderSide: BorderSide.none)))),
+        const SizedBox(width: 5),
+        IconButton(onPressed: loading ? null : () => _send(), tooltip: 'إرسال',
+          style: IconButton.styleFrom(backgroundColor: accent, fixedSize: const Size(47, 47)),
+          icon: const Icon(Icons.arrow_upward_rounded, color: Colors.white)),
+      ]))),
+  ]);
+
+  Widget _discoverView() => ListView(padding: const EdgeInsets.fromLTRB(16, 12, 16, 24), children: [
+    const Text('اكتشف إمكانيات M AI', textDirection: TextDirection.rtl,
+      style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800)),
+    const SizedBox(height: 6),
+    const Text('الأدوات المتاحة والخدمات التي تحتاج ربطاً إضافياً.',
+      textDirection: TextDirection.rtl, style: TextStyle(color: muted)),
+    const SizedBox(height: 17),
+    _Feature(Icons.chat_rounded, 'محادثة ذكية', 'اسأل واكتب وتابع سياق محادثتك.', true, () => setState(() => tab = 0)),
+    _Feature(Icons.record_voice_over, 'التحدث والاستماع', 'إملاء صوتي عربي وقراءة الردود بصوت الجهاز.', true, () { setState(() { tab = 0; voiceMode = true; }); _persist(); }),
+    _Feature(Icons.call, 'مكالمة صوتية مباشرة', 'تتطلب خدمة صوت فوري وبثاً ثنائياً.', false,
+      () => _info('المكالمة الصوتية المباشرة', 'تحتاج ربط خدمة صوت لحظي (Realtime) على الخادم. لا يتم تشغيل مكالمة وهمية في هذه النسخة.')),
+    _Feature(Icons.image_outlined, 'إنشاء الصور وتحليلها', 'تحتاج خدمة توليد صور ونموذجاً يدعم الصور.', false,
+      () => _info('الصور والإنشاء', 'يلزم ربط خدمة توليد الصور وتحليل الصور في الخادم قبل تفعيل هذه الأداة.')),
+    _Feature(Icons.attach_file, 'تحليل الملفات والمستندات', 'PDF وملفات العمل والمستندات.', false,
+      () => _info('تحليل الملفات', 'يلزم رفع آمن للملفات إلى الخادم وربطه بنموذج يدعم قراءة المستندات.')),
+    _Feature(Icons.travel_explore, 'البحث في الإنترنت', 'إجابات موثقة بمصادر وروابط.', false,
+      () => _info('البحث في الإنترنت', 'يلزم ربط خدمة بحث ويب بالخادم وإرجاع المصادر مع الإجابة.')),
+    _Feature(Icons.video_library_outlined, 'فهم الفيديو', 'تلخيص المقاطع واستخراج المعلومات.', false,
+      () => _info('تحليل الفيديو', 'يلزم دعم رفع الفيديو ومعالجته وربطه بنموذج متعدد الوسائط.')),
+    _Feature(Icons.psychology_alt_outlined, 'البحث والتحليل المتقدم', 'تنفيذ مهام بحثية متعددة الخطوات.', false,
+      () => _info('البحث المتقدم', 'يلزم بناء سير عمل بحثي يستخدم مصادر خارجية ويتحقق من النتائج.')),
+  ]);
+
+  Widget _historyView() {
+    final items = chats.where((c) => c.messages.any((m) => m.user)).toList()
+      ..sort((a, b) => b.updated.compareTo(a.updated));
+    return ListView(padding: const EdgeInsets.fromLTRB(16, 12, 16, 24), children: [
+      Row(children: [
+        const Expanded(child: Text('سجل المحادثات', textDirection: TextDirection.rtl,
+          style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800))),
+        Text(items.length.toString() + ' محادثة', style: const TextStyle(color: muted, fontSize: 12)),
+      ]),
+      const SizedBox(height: 15),
+      if (items.isEmpty) const Padding(padding: EdgeInsets.only(top: 65),
+        child: Column(children: [
+          Icon(Icons.forum_outlined, size: 48, color: muted), SizedBox(height: 12),
+          Text('لا توجد محادثات محفوظة بعد', style: TextStyle(color: muted)),
+        ]))
+      else ...items.map((c) => Card(
+        color: panel, margin: const EdgeInsets.only(bottom: 9),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(17)),
+        child: ListTile(onTap: () => _openChat(c),
+          leading: const CircleAvatar(backgroundColor: panel2, child: Icon(Icons.chat_bubble_outline, color: cyan)),
+          title: Text(c.title, textDirection: TextDirection.rtl, maxLines: 1, overflow: TextOverflow.ellipsis),
+          subtitle: Text(c.messages.length.toString() + ' رسائل · ' + _date(c.updated),
+            textDirection: TextDirection.rtl, style: const TextStyle(color: muted, fontSize: 11)),
+          trailing: IconButton(onPressed: () => _deleteChat(c),
+            icon: const Icon(Icons.delete_outline, color: muted)),
+        ))),
+    ]);
+  }
+
+  Widget _settingsView() => ListView(padding: const EdgeInsets.fromLTRB(16, 12, 16, 24), children: [
+    const Text('الإعدادات', textDirection: TextDirection.rtl,
+      style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800)),
+    const SizedBox(height: 16),
+    _Setting(Icons.volume_up_outlined, 'قراءة الردود صوتياً',
+      'تشغيل الرد بصوت الجهاز في وضع الصوت.',
+      Switch(value: autoRead, activeColor: cyan, onChanged: (v) { setState(() => autoRead = v); _persist(); })),
+    _Setting(Icons.graphic_eq, 'وضع التحدث والاستماع',
+      'قراءة الردود بعد إرسال رسائلك الصوتية.',
+      Switch(value: voiceMode, activeColor: cyan, onChanged: (v) { setState(() => voiceMode = v); _persist(); })),
+    Container(margin: const EdgeInsets.only(top: 16), padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(color: panel, borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: const Color(0xFF263246))),
+      child: const Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+        Text('حول M AI', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
+        SizedBox(height: 8), Text('الإصدار 1.1.0', style: TextStyle(color: cyan)),
+        SizedBox(height: 5),
+        Text('تُحفظ المحادثات والإعدادات محلياً على جهازك. اتصال المساعد يحتاج إنترنت.',
+          textAlign: TextAlign.right, style: TextStyle(color: muted, height: 1.6, fontSize: 12)),
+      ])),
+  ]);
+
+  String _date(DateTime d) {
+    final n = DateTime.now();
+    if (d.year == n.year && d.month == n.month && d.day == n.day) {
+      return d.hour.toString().padLeft(2, '0') + ':' + d.minute.toString().padLeft(2, '0');
+    }
+    return d.day.toString() + '/' + d.month.toString() + '/' + d.year.toString();
+  }
+}
+
+class _Quick extends StatelessWidget {
+  final String label; final IconData icon; final VoidCallback onTap;
+  const _Quick(this.label, this.icon, this.onTap);
+  @override
+  Widget build(BuildContext context) => ActionChip(
+    avatar: Icon(icon, size: 16, color: cyan), label: Text(label, style: const TextStyle(fontSize: 11)),
+    backgroundColor: panel, side: const BorderSide(color: Color(0xFF2A3548)), onPressed: onTap);
+}
+
+class _Feature extends StatelessWidget {
+  final IconData icon; final String title, subtitle; final bool active; final VoidCallback onTap;
+  const _Feature(this.icon, this.title, this.subtitle, this.active, this.onTap);
+  @override
+  Widget build(BuildContext context) => Card(
+    color: panel, margin: const EdgeInsets.only(bottom: 10),
+    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18),
+      side: const BorderSide(color: Color(0xFF263246))),
+    child: ListTile(onTap: onTap, contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+      leading: Container(width: 44, height: 44,
+        decoration: BoxDecoration(color: accent.withValues(alpha: .13), borderRadius: BorderRadius.circular(14)),
+        child: Icon(icon, color: cyan)),
+      title: Text(title, textDirection: TextDirection.rtl, style: const TextStyle(fontWeight: FontWeight.w700)),
+      subtitle: Padding(padding: const EdgeInsets.only(top: 4),
+        child: Text(subtitle, textDirection: TextDirection.rtl,
+          style: const TextStyle(color: muted, fontSize: 11, height: 1.4))),
+      trailing: Icon(active ? Icons.check_circle : Icons.lock_outline,
+        color: active ? const Color(0xFF54D6A0) : muted, size: 19)));
+}
+
+class _Setting extends StatelessWidget {
+  final IconData icon; final String title, subtitle; final Widget trailing;
+  const _Setting(this.icon, this.title, this.subtitle, this.trailing);
+  @override
+  Widget build(BuildContext context) => Container(
+    margin: const EdgeInsets.only(bottom: 9), padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 7),
+    decoration: BoxDecoration(color: panel, borderRadius: BorderRadius.circular(17),
+      border: Border.all(color: const Color(0xFF263246))),
+    child: Row(children: [
+      Icon(icon, color: cyan), const SizedBox(width: 12),
+      Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+        Text(title, textAlign: TextAlign.right, style: const TextStyle(fontWeight: FontWeight.w700)),
+        const SizedBox(height: 3), Text(subtitle, textAlign: TextAlign.right,
+          style: const TextStyle(color: muted, fontSize: 11)),
+      ])),
+      trailing,
+    ]));
 }
 
 class _Bubble extends StatelessWidget {
-  final ChatMessage message;
-  final VoidCallback? onSpeak;
-  const _Bubble({required this.message, this.onSpeak});
+  final ChatMessage message; final VoidCallback? onSpeak; final VoidCallback onCopy;
+  const _Bubble({required this.message, this.onSpeak, required this.onCopy});
   @override
   Widget build(BuildContext context) {
     final user = message.user;
-    return Align(
-      alignment: user ? Alignment.centerLeft : Alignment.centerRight,
+    return Align(alignment: user ? Alignment.centerLeft : Alignment.centerRight,
       child: Container(
-        constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width * .84),
-        margin: const EdgeInsets.symmetric(vertical: 7),
-        padding: const EdgeInsets.fromLTRB(14, 12, 14, 10),
-        decoration: BoxDecoration(
-          color: user ? const Color(0xFF25233E) : panel,
-          borderRadius: BorderRadius.only(
-            topLeft: const Radius.circular(19), topRight: const Radius.circular(19),
-            bottomLeft: Radius.circular(user ? 5 : 19),
-            bottomRight: Radius.circular(user ? 19 : 5),
-          ),
-          border: Border.all(color: user ? accent.withValues(alpha: .20) : const Color(0xFF263246)),
-        ),
+        constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width * .86),
+        margin: const EdgeInsets.symmetric(vertical: 7), padding: const EdgeInsets.fromLTRB(14, 12, 14, 9),
+        decoration: BoxDecoration(color: user ? const Color(0xFF25233E) : panel,
+          borderRadius: BorderRadius.only(topLeft: const Radius.circular(19), topRight: const Radius.circular(19),
+            bottomLeft: Radius.circular(user ? 5 : 19), bottomRight: Radius.circular(user ? 19 : 5)),
+          border: Border.all(color: user ? accent.withValues(alpha: .2) : const Color(0xFF263246))),
         child: Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
           Text(message.text, textDirection: TextDirection.rtl,
             style: const TextStyle(fontSize: 14.5, height: 1.65, color: Colors.white)),
-          if (onSpeak != null)
-            Padding(padding: const EdgeInsets.only(top: 5), child: InkWell(
-              onTap: onSpeak, child: const Padding(
-                padding: EdgeInsets.all(3),
-                child: Icon(Icons.volume_up_outlined, size: 18, color: cyan),
-              ),
-            )),
-        ]),
-      ),
-    );
+          if (!user) Padding(padding: const EdgeInsets.only(top: 6),
+            child: Row(mainAxisSize: MainAxisSize.min, children: [
+              InkWell(onTap: onCopy, child: const Padding(padding: EdgeInsets.all(4),
+                child: Icon(Icons.copy_rounded, size: 16, color: muted))),
+              const SizedBox(width: 9),
+              InkWell(onTap: onSpeak, child: const Padding(padding: EdgeInsets.all(4),
+                child: Icon(Icons.volume_up_outlined, size: 18, color: cyan))),
+            ])),
+        ])));
   }
 }
 
 class _Typing extends StatelessWidget {
   const _Typing();
   @override
-  Widget build(BuildContext context) => Align(
-    alignment: Alignment.centerRight,
-    child: Container(
-      margin: const EdgeInsets.symmetric(vertical: 8),
+  Widget build(BuildContext context) => Align(alignment: Alignment.centerRight,
+    child: Container(margin: const EdgeInsets.symmetric(vertical: 8),
       padding: const EdgeInsets.symmetric(horizontal: 17, vertical: 13),
       decoration: BoxDecoration(color: panel, borderRadius: BorderRadius.circular(16)),
       child: const Row(mainAxisSize: MainAxisSize.min, children: [
         SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2, color: cyan)),
         SizedBox(width: 10), Text('M AI يفكر...', style: TextStyle(color: muted, fontSize: 12)),
-      ]),
-    ),
-  );
+      ])));
 }
