@@ -1,4 +1,4 @@
-name: Build Mivo Social APK
+name: Build M AI APK
 
 on:
   workflow_dispatch:
@@ -18,30 +18,27 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
         with:
           channel: stable
           cache: true
-
-      - name: Generate Android platform with Firebase package ID
-        run: flutter create --platforms=android --org com.mohsen --project-name=mivosocial .
-
-      - name: Set app display name
+      - name: Generate Android project
+        run: flutter create --platforms=android --org com.mohsen --project-name=m_ai .
+      - name: Configure app label and microphone permission
         run: |
-          sed -i 's/android:label="chatcall"/android:label="Mivo Social"/' android/app/src/main/AndroidManifest.xml
-
+          sed -i 's/android:label="[^"]*"/android:label="M AI"/' android/app/src/main/AndroidManifest.xml
+          sed -i '/<application/i\    <uses-permission android:name="android.permission.INTERNET" />\n    <uses-permission android:name="android.permission.RECORD_AUDIO" />' android/app/src/main/AndroidManifest.xml
       - name: Install dependencies
         run: flutter pub get
-
+      - name: Analyze
+        run: flutter analyze --no-pub
       - name: Build release APK
         run: flutter build apk --release
-
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: mivo-social-android-apk
+          name: m-ai-android-apk
           path: build/app/outputs/flutter-apk/app-release.apk
           if-no-files-found: error
           retention-days: 14
