@@ -1,29 +1,24 @@
-# Mivo
+# M AI
 
-Mivo is an Arabic-first, camera-first social communication app for Android, with a Snapchat-inspired experience and original branding.
+تطبيق مساعد ذكي عربي يعمل على Android باستخدام Flutter.
 
-## Current build
-This repository bundle contains the first Flutter UI shell and navigation foundation. Chat, camera, stories, map, discovery and calling screens are UI foundations only; they are not yet connected to live backend services.
+## الميزات
+- واجهة عربية RTL بتصميم داكن.
+- إرسال واستقبال الرسائل من خدمة المساعد عبر HTTPS.
+- إدخال صوتي عربي عبر خدمة التعرف على الكلام في الجهاز.
+- قراءة ردود المساعد بصوت الجهاز.
+- وضع محادثة صوتية مبسط (تحدث ثم إرسال ثم قراءة الرد).
 
-## Technology direction
-- Flutter / Dart for the Android-first client
-- Supabase for PostgreSQL, authentication, realtime data, storage and server functions
-- LiveKit for real-time voice and video calls
-- Push notifications for messages, stories and calls
+## عنوان الخدمة
+`https://chatbot.mohsenmosen213.workers.dev/`
 
-See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the architecture, security requirements and phased roadmap.
+## ملاحظة تكامل API
+يرسل التطبيق POST إلى العنوان أعلاه مع JSON يحتوي على:
+- `message`: نص المستخدم
+- `prompt`: نسخة من نص المستخدم
+- `history`: سجل المحادثة بصيغة role/content
 
-## Run locally
-Install Flutter stable, then run:
+ويتعرف على الردود النصية أو JSON التي تحتوي على أحد الحقول: reply, response, answer, message, text, output, content أو تنسيقات choices/candidates الشائعة. إذا كانت خدمة Worker تتطلب مسارًا أو أسماء حقول مختلفة، يلزم تعديلها وفق عقد API الفعلي.
 
-```bash
-flutter create --platforms=android --project-name=mivo .
-flutter pub get
-flutter run
-```
-
-## Build APK
-Open Actions → Build Mivo APK → Run workflow. The generated APK is published as the `mivo-android-apk` workflow artifact.
-
-## Security
-Do not commit Supabase service-role keys, LiveKit secrets, signing keys or private credentials.
+## بناء APK
+من GitHub افتح Actions ثم Build M AI APK. بعد نجاح البناء نزّل artifact باسم `m-ai-android-apk`.
