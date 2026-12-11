@@ -1,6 +1,6 @@
-# M AI
+# Chat AI
 
-تطبيق مساعد ذكي عربي يعمل على Android باستخدام Flutter.
+تطبيق مساعد ذكي عربي يعمل على Android باستخدام Flutter، بواجهة داكنة فاخرة ولمسات بنفسجية وذهبية.
 
 ## الميزات
 - واجهة عربية RTL بتصميم داكن.
@@ -21,4 +21,14 @@
 ويتعرف على الردود النصية أو JSON التي تحتوي على أحد الحقول: reply, response, answer, message, text, output, content أو تنسيقات choices/candidates الشائعة. إذا كانت خدمة Worker تتطلب مسارًا أو أسماء حقول مختلفة، يلزم تعديلها وفق عقد API الفعلي.
 
 ## بناء APK
-من GitHub افتح Actions ثم Build M AI APK. بعد نجاح البناء نزّل artifact باسم `m-ai-android-apk`.
+من GitHub افتح Actions ثم Build Chat AI APK. بعد نجاح البناء نزّل artifact باسم `chat-ai-android-apk`.
+
+
+## البناء الحالي
+- اسم التطبيق والهوية: Chat AI.
+- المحادثة النصية عبر Cloudflare Worker باستخدام HTTPS.
+- سجل محادثات محلي، وإملاء صوتي عربي، وقراءة الردود صوتياً.
+- المزايا التي تحتاج خدمات إضافية (مثل المكالمة الفورية وتوليد الصور وتحليل الملفات) تظهر بوضوح على أنها غير مفعّلة حتى يتم ربط خدمتها الحقيقية.
+
+## إنشاء APK
+افتح تبويب **Actions** ثم اختر **Build Chat AI APK** وشغّل **Run workflow** على الفرع `feature/chat-ai-premium`. بعد اكتمال البناء بنجاح نزّل artifact باسم `chat-ai-android-apk`.
