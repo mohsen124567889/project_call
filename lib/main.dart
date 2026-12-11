@@ -27,7 +27,7 @@ class ChatAiApp extends StatelessWidget {
     theme: ThemeData(brightness: Brightness.dark, scaffoldBackgroundColor: bg,
       colorScheme: const ColorScheme.dark(primary: accent, surface: panel),
       useMaterial3: true, fontFamily: 'sans-serif'),
-    home: const ChatPage(),
+    home: const Directionality(textDirection: TextDirection.rtl, child: ChatPage()),
   );
 }
 
