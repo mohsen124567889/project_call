@@ -44,9 +44,9 @@ jobs:
           s = p.read_text()
           s = s.replace('android:label="m_ai"', 'android:label="Chat AI"')
           if 'android.permission.RECORD_AUDIO' not in s:
-              s = s.replace('<application', '    <uses-permission android:name="android.permission.RECORD_AUDIO"/>\\n    <application', 1)
+              s = s.replace('<application', '    <uses-permission android:name="android.permission.RECORD_AUDIO"/>\n    <application', 1)
           if 'android.permission.INTERNET' not in s:
-              s = s.replace('<application', '    <uses-permission android:name="android.permission.INTERNET"/>\\n    <application', 1)
+              s = s.replace('<application', '    <uses-permission android:name="android.permission.INTERNET"/>\n    <application', 1)
           p.write_text(s)
           PY
 
