@@ -7,8 +7,8 @@ import 'package:flutter_tts/flutter_tts.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 const apiUrl = 'https://chatbot.mohsenmosen213.workers.dev/';
-const bg = Color(0xFF080B12), panel = Color(0xFF121927), panel2 = Color(0xFF1B2638);
-const accent = Color(0xFF8B7CFF), cyan = Color(0xFF53D6E8), muted = Color(0xFF9AA8BC);
+const bg = Color(0xFF080910), panel = Color(0xFF111321), panel2 = Color(0xFF191D30);
+const accent = Color(0xFF9B83FF), cyan = Color(0xFF79DCE8), muted = Color(0xFF9299AE), gold = Color(0xFFE7C78B);
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -16,14 +16,14 @@ void main() {
     statusBarColor: bg, systemNavigationBarColor: bg,
     statusBarIconBrightness: Brightness.light, systemNavigationBarIconBrightness: Brightness.light,
   ));
-  runApp(const MAiApp());
+  runApp(const ChatAiApp());
 }
 
-class MAiApp extends StatelessWidget {
-  const MAiApp({super.key});
+class ChatAiApp extends StatelessWidget {
+  const ChatAiApp({super.key});
   @override
   Widget build(BuildContext context) => MaterialApp(
-    title: 'M AI', debugShowCheckedModeBanner: false,
+    title: 'Chat AI', debugShowCheckedModeBanner: false,
     theme: ThemeData(brightness: Brightness.dark, scaffoldBackgroundColor: bg,
       colorScheme: const ColorScheme.dark(primary: accent, surface: panel),
       useMaterial3: true, fontFamily: 'sans-serif'),
@@ -78,7 +78,7 @@ class _ChatPageState extends State<ChatPage> {
   @override
   void initState() {
     super.initState();
-    messages.add(ChatMessage('مرحباً بك، أنا M AI. اسألني أو تحدث معي، وسأساعدك قدر استطاعتي.', false, DateTime.now()));
+    messages.add(ChatMessage('مرحباً بك، أنا Chat AI. اسألني أو تحدث معي، وسأساعدك قدر استطاعتي.', false, DateTime.now()));
     _load();
     _initVoice();
   }
@@ -299,13 +299,13 @@ class _ChatPageState extends State<ChatPage> {
       title: Row(children: [
         Container(width: 40, height: 40,
           decoration: BoxDecoration(borderRadius: BorderRadius.circular(14),
-            gradient: const LinearGradient(colors: [accent, cyan]),
+            gradient: const LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [gold, accent, Color(0xFF5545A7)]),
             boxShadow: [BoxShadow(color: accent.withValues(alpha: .25), blurRadius: 15)]),
-          child: const Center(child: Text('M', style: TextStyle(fontSize: 25, fontWeight: FontWeight.w900))),
+          child: const Center(child: Icon(Icons.auto_awesome_rounded, color: Color(0xFF171322), size: 25)),
         ),
         const SizedBox(width: 10),
         const Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text('M AI', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800)),
+          Text('Chat AI', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800)),
           Text('مساعدك الذكي', style: TextStyle(fontSize: 11, color: muted)),
         ]),
       ]),
@@ -329,12 +329,12 @@ class _ChatPageState extends State<ChatPage> {
     Container(margin: const EdgeInsets.fromLTRB(15, 4, 15, 9), padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(borderRadius: BorderRadius.circular(20),
         gradient: LinearGradient(colors: [accent.withValues(alpha: .18), cyan.withValues(alpha: .06)]),
-        border: Border.all(color: accent.withValues(alpha: .22))),
+        border: Border.all(color: gold.withValues(alpha: .22))),
       child: Row(children: [
         const Icon(Icons.auto_awesome, color: cyan, size: 22), const SizedBox(width: 10),
         const Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text('مساحة أفكارك تبدأ هنا', style: TextStyle(fontWeight: FontWeight.w700)),
-          SizedBox(height: 3), Text('اسأل، اكتب، أو تحدث مع M AI', style: TextStyle(color: muted, fontSize: 12)),
+          SizedBox(height: 3), Text('اسأل، تعلّم، اكتب، واكتشف', style: TextStyle(color: muted, fontSize: 12)),
         ])),
         IconButton(onPressed: () { setState(() => voiceMode = !voiceMode); _persist();
           _notice(voiceMode ? 'وضع التحدث والاستماع مفعّل.' : 'تم إيقاف وضع الصوت.'); },
@@ -380,7 +380,7 @@ class _ChatPageState extends State<ChatPage> {
   ]);
 
   Widget _discoverView() => ListView(padding: const EdgeInsets.fromLTRB(16, 12, 16, 24), children: [
-    const Text('اكتشف إمكانيات M AI', textDirection: TextDirection.rtl,
+    const Text('اكتشف إمكانيات Chat AI', textDirection: TextDirection.rtl,
       style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800)),
     const SizedBox(height: 6),
     const Text('الأدوات المتاحة والخدمات التي تحتاج ربطاً إضافياً.',
@@ -445,8 +445,8 @@ class _ChatPageState extends State<ChatPage> {
       decoration: BoxDecoration(color: panel, borderRadius: BorderRadius.circular(18),
         border: Border.all(color: const Color(0xFF263246))),
       child: const Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
-        Text('حول M AI', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
-        SizedBox(height: 8), Text('الإصدار 1.1.0', style: TextStyle(color: cyan)),
+        Text('حول Chat AI', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
+        SizedBox(height: 8), Text('الإصدار 2.0', style: TextStyle(color: gold)),
         SizedBox(height: 5),
         Text('تُحفظ المحادثات والإعدادات محلياً على جهازك. اتصال المساعد يحتاج إنترنت.',
           textAlign: TextAlign.right, style: TextStyle(color: muted, height: 1.6, fontSize: 12)),
@@ -548,6 +548,6 @@ class _Typing extends StatelessWidget {
       decoration: BoxDecoration(color: panel, borderRadius: BorderRadius.circular(16)),
       child: const Row(mainAxisSize: MainAxisSize.min, children: [
         SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2, color: cyan)),
-        SizedBox(width: 10), Text('M AI يفكر...', style: TextStyle(color: muted, fontSize: 12)),
+        SizedBox(width: 10), Text('Chat AI يفكر...', style: TextStyle(color: muted, fontSize: 12)),
       ])));
 }
