@@ -1,0 +1,68 @@
+name: Build Mivo Social APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - feature/mivo-social-launch
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Generate Android platform
+        run: flutter create --platforms=android --org com.mohsen .
+
+      - name: Set Android application ID
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("android/app/build.gradle.kts")
+          if p.exists():
+              s = p.read_text()
+              import re
+              s = re.sub(r'namespace\s*=\s*"[^"]+"', 'namespace = "com.mohsen.mivosocial"', s)
+              s = re.sub(r'applicationId\s*=\s*"[^"]+"', 'applicationId = "com.mohsen.mivosocial"', s)
+              p.write_text(s)
+          else:
+              p = Path("android/app/build.gradle")
+              s = p.read_text()
+              import re
+              s = re.sub(r'namespace\s+["\'][^"\']+["\']', 'namespace "com.mohsen.mivosocial"', s)
+              s = re.sub(r'applicationId\s+["\'][^"\']+["\']', 'applicationId "com.mohsen.mivosocial"', s)
+              p.write_text(s)
+          manifest = Path("android/app/src/main/AndroidManifest.xml")
+          if manifest.exists():
+              s = manifest.read_text().replace('android:label="mivo"', 'android:label="Mivo Social"')
+              manifest.write_text(s)
+          PY
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Analyze
+        run: flutter analyze --no-pub
+
+      - name: Build release APK
+        run: flutter build apk --release
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: mivo-social-release
+          path: build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error
+          retention-days: 14
