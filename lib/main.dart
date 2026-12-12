@@ -6,8 +6,146 @@ import 'firebase_options.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
-  runApp(const MivoApp());
+  await _startMivo();
+}
+
+Future<void> _startMivo() async {
+  try {
+    await Firebase.initializeApp(
+      options: DefaultFirebaseOptions.currentPlatform,
+    );
+    runApp(const MivoApp());
+  } catch (error, stackTrace) {
+    debugPrint('Mivo startup failed: $error');
+    debugPrintStack(stackTrace: stackTrace);
+    runApp(MivoStartupError(
+      error: error,
+      onRetry: _startMivo,
+    ));
+  }
+}
+
+class MivoStartupError extends StatefulWidget {
+  final Object error;
+  final Future<void> Function() onRetry;
+
+  const MivoStartupError({
+    required this.error,
+    required this.onRetry,
+    super.key,
+  });
+
+  @override
+  State<MivoStartupError> createState() => _MivoStartupErrorState();
+}
+
+class _MivoStartupErrorState extends State<MivoStartupError> {
+  bool _retrying = false;
+
+  Future<void> _retry() async {
+    setState(() => _retrying = true);
+    await widget.onRetry();
+    if (mounted) setState(() => _retrying = false);
+  }
+
+  @override
+  Widget build(BuildContext context) => MaterialApp(
+    debugShowCheckedModeBanner: false,
+    theme: ThemeData(
+      brightness: Brightness.dark,
+      scaffoldBackgroundColor: bg,
+      colorScheme: const ColorScheme.dark(primary: yellow, surface: panel),
+      useMaterial3: true,
+    ),
+    home: Scaffold(
+      body: SafeArea(
+        child: Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(28),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 440),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    width: 76,
+                    height: 76,
+                    decoration: BoxDecoration(
+                      color: yellow,
+                      borderRadius: BorderRadius.circular(25),
+                    ),
+                    alignment: Alignment.center,
+                    child: const Text(
+                      'M',
+                      style: TextStyle(
+                        color: Colors.black,
+                        fontSize: 48,
+                        fontWeight: FontWeight.w900,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 24),
+                  const Text(
+                    'تعذر تشغيل Mivo',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(fontSize: 24, fontWeight: FontWeight.w900),
+                  ),
+                  const SizedBox(height: 10),
+                  const Text(
+                    'لم تكتمل تهيئة خدمات التطبيق. تحقق من اتصال الإنترنت ثم أعد المحاولة.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: muted, height: 1.7),
+                  ),
+                  const SizedBox(height: 18),
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: panel,
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    child: SelectableText(
+                      widget.error.toString(),
+                      textAlign: TextAlign.start,
+                      style: const TextStyle(
+                        color: Color(0xFFFFA0A0),
+                        fontSize: 11,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 20),
+                  FilledButton(
+                    onPressed: _retrying ? null : _retry,
+                    style: FilledButton.styleFrom(
+                      backgroundColor: yellow,
+                      foregroundColor: Colors.black,
+                      minimumSize: const Size.fromHeight(52),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(15),
+                      ),
+                    ),
+                    child: _retrying
+                        ? const SizedBox(
+                            width: 20,
+                            height: 20,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: Colors.black,
+                            ),
+                          )
+                        : const Text(
+                            'إعادة المحاولة',
+                            style: TextStyle(fontWeight: FontWeight.w900),
+                          ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
 }
 
 const bg = Color(0xFF090A0C);
