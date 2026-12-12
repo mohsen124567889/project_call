@@ -13,14 +13,14 @@ Future<void> main() async {
 const bg = Color(0xFF090A0C);
 const panel = Color(0xFF15171B);
 const muted = Color(0xFF9298A3);
-const yellow = Color(0xFFFFE500);
+const yellow = Color(0xFF9B7BFF);
 
 class MivoApp extends StatelessWidget {
   const MivoApp({super.key});
 
   @override
   Widget build(BuildContext context) => MaterialApp(
-    title: 'Mivo',
+    title: 'Mivo Social',
     debugShowCheckedModeBanner: false,
     theme: ThemeData(
       brightness: Brightness.dark,
@@ -166,7 +166,7 @@ class _AuthScreenState extends State<AuthScreen> {
                     ),
                   ),
                   const SizedBox(height: 22),
-                  const Text('مرحباً بك في Mivo', textAlign: TextAlign.center, style: TextStyle(fontSize: 27, fontWeight: FontWeight.w900)),
+                  const Text('مرحباً بك في Mivo Social', textAlign: TextAlign.center, style: TextStyle(fontSize: 27, fontWeight: FontWeight.w900)),
                   const SizedBox(height: 8),
                   Text(_creating ? 'أنشئ حسابك وابدأ التواصل مع أصدقائك' : 'سجّل دخولك للمتابعة', textAlign: TextAlign.center, style: const TextStyle(color: muted)),
                   const SizedBox(height: 30),
@@ -364,7 +364,7 @@ class _ChatsState extends State<_Chats> {
         });
       }
       await batch.commit();
-      if (mounted) setState(() => _notice = accept ? 'أصبحتما صديقين في Mivo.' : 'تم رفض الطلب.');
+      if (mounted) setState(() => _notice = accept ? 'أصبحتما صديقين في Mivo Social.' : 'تم رفض الطلب.');
     } on FirebaseException {
       if (mounted) setState(() => _notice = 'تعذر تحديث الطلب. تحقق من قواعد Firestore.');
     } finally { if (mounted) setState(() => _working = false); }
@@ -405,7 +405,7 @@ class _ChatsState extends State<_Chats> {
                 final p = people[i], name = (p.data()['displayName'] ?? 'مستخدم Mivo').toString();
                 return ListTile(leading: Avatar(name.isEmpty ? 'M' : name.characters.first.toUpperCase()),
                   title: Text(name, style: const TextStyle(fontWeight: FontWeight.w700)),
-                  subtitle: const Text('مستخدم حقيقي في Mivo', style: TextStyle(color: muted, fontSize: 12)),
+                  subtitle: const Text('عضو في Mivo Social', style: TextStyle(color: muted, fontSize: 12)),
                   trailing: IconButton(onPressed: _working ? null : () => _sendRequest(p),
                     icon: const Icon(Icons.person_add_alt_1, color: yellow), tooltip: 'إرسال طلب صداقة'));
               });
@@ -445,7 +445,7 @@ class _ChatsState extends State<_Chats> {
                 final f = friends[i].data(), name = (f['displayName'] ?? 'مستخدم Mivo').toString();
                 return ListTile(leading: Avatar(name.isEmpty ? 'M' : name.characters.first.toUpperCase()),
                   title: Text(name, style: const TextStyle(fontWeight: FontWeight.w700)),
-                  subtitle: const Text('صديقك على Mivo', style: TextStyle(color: muted, fontSize: 12)),
+                  subtitle: const Text('صديقك على Mivo Social', style: TextStyle(color: muted, fontSize: 12)),
                   trailing: const Icon(Icons.chat_bubble_outline, color: yellow));
               });
           },
