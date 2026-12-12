@@ -327,7 +327,7 @@ class _ChatsState extends State<_Chats> {
     if (otherId == _me.uid) return;
     setState(() { _working = true; _notice = null; });
     try {
-      final id = '\${_me.uid}_$otherId';
+      final id = '${_me.uid}_$otherId';
       await FirebaseFirestore.instance.collection('mivo_friend_requests').doc(id).set({
         'fromUid': _me.uid, 'toUid': otherId,
         'fromName': _me.displayName ?? 'مستخدم Mivo',
