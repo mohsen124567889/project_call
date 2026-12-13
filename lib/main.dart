@@ -5,7 +5,6 @@ import 'package:http/http.dart' as http;
 import 'package:speech_to_text/speech_to_text.dart' as stt;
 import 'package:flutter_tts/flutter_tts.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'voice_call_screen.dart';
 
 const apiUrl = 'https://chatbot.mohsenmosen213.workers.dev/';
 const bg = Color(0xFF080B12), panel = Color(0xFF121927), panel2 = Color(0xFF1B2638);
@@ -144,28 +143,6 @@ class _ChatPageState extends State<ChatPage> {
       await tts.setVolume(1);
       if (mounted) setState(() {});
     } catch (_) {}
-  }
-
-  Future<void> _openVoiceCall() async {
-    await speech.stop();
-    await tts.stop();
-    if (!mounted) return;
-    await Navigator.of(context).push(MaterialPageRoute<void>(
-      builder: (_) => VoiceCallScreen(
-        history: messages.map((m) => <String, String>{
-          'role': m.user ? 'user' : 'assistant',
-          'content': m.text,
-        }).toList(),
-        onTranscript: (userText, assistantText) {
-          if (!mounted) return;
-          setState(() {
-            messages.add(ChatMessage(userText, true, DateTime.now()));
-            messages.add(ChatMessage(assistantText, false, DateTime.now()));
-          });
-          _saveChat();
-        },
-      ),
-    ));
   }
 
   Future<void> _listen() async {
@@ -359,16 +336,9 @@ class _ChatPageState extends State<ChatPage> {
           Text('مساحة أفكارك تبدأ هنا', style: TextStyle(fontWeight: FontWeight.w700)),
           SizedBox(height: 3), Text('اسأل، اكتب، أو تحدث مع M AI', style: TextStyle(color: muted, fontSize: 12)),
         ])),
-        TextButton.icon(
-          onPressed: _openVoiceCall,
-          style: TextButton.styleFrom(
-            foregroundColor: cyan,
-            backgroundColor: accent.withValues(alpha: .12),
-            padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 9),
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(13))),
-          icon: const Icon(Icons.call_rounded, size: 18),
-          label: const Text('تحدث صوتياً', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
-        ),
+        IconButton(onPressed: () { setState(() => voiceMode = !voiceMode); _persist();
+          _notice(voiceMode ? 'وضع التحدث والاستماع مفعّل.' : 'تم إيقاف وضع الصوت.'); },
+          icon: Icon(voiceMode ? Icons.graphic_eq : Icons.headphones, color: voiceMode ? cyan : Colors.white70)),
       ])),
     if (messages.length <= 1 && !loading) Padding(
       padding: const EdgeInsets.fromLTRB(14, 0, 14, 5),
