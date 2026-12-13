@@ -155,7 +155,7 @@ class _ChatPageState extends State<ChatPage> {
       if (mounted) setState(() => listening = false);
       return;
     }
-    await speech.listen(localeId: 'ar_SA', onResult: (r) {
+    await speech.listen(\n      localeId: 'ar_SA',\n      listenFor: const Duration(minutes: 2),\n      pauseFor: const Duration(seconds: 12),\n      listenMode: stt.ListenMode.dictation,\n      partialResults: true,\n      cancelOnError: false,\n      onResult: (r) {
       if (!mounted) return;
       setState(() => input.text = r.recognizedWords);
       input.selection = TextSelection.fromPosition(TextPosition(offset: input.text.length));
