@@ -29,7 +29,44 @@ jobs:
           channel: stable
           cache: true
       - name: Generate Android project
-        run: flutter create --platforms=android --org com.mohsen --project-name=m_ai .
+        run: flutter create --platforms=android --org com.mohsen --project-name=chatai .
+      - name: Configure Firebase Google Services plugin
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          settings_kts = Path("android/settings.gradle.kts")
+          settings_groovy = Path("android/settings.gradle")
+          app_kts = Path("android/app/build.gradle.kts")
+          app_groovy = Path("android/app/build.gradle")
+          if settings_kts.exists():
+              p = settings_kts
+              s = p.read_text()
+              marker = 'plugins {'
+              if 'com.google.gms.google-services' not in s:
+                  s = s.replace(marker, marker + '\\n    id("com.google.gms.google-services") version "4.4.2" apply false', 1)
+              p.write_text(s)
+          elif settings_groovy.exists():
+              p = settings_groovy
+              s = p.read_text()
+              marker = 'plugins {'
+              if 'com.google.gms.google-services' not in s:
+                  s = s.replace(marker, marker + "\\n    id 'com.google.gms.google-services' version '4.4.2' apply false", 1)
+              p.write_text(s)
+          if app_kts.exists():
+              p = app_kts
+              s = p.read_text()
+              if 'com.google.gms.google-services' not in s:
+                  s = s.replace('plugins {', 'plugins {\\n    id("com.google.gms.google-services")', 1)
+              p.write_text(s)
+          elif app_groovy.exists():
+              p = app_groovy
+              s = p.read_text()
+              if 'com.google.gms.google-services' not in s:
+                  s = s.replace('plugins {', "plugins {\\n    id 'com.google.gms.google-services'", 1)
+              p.write_text(s)
+          else:
+              raise SystemExit("Flutter Android Gradle app file not found")
+          PY
       - name: Configure app label and microphone permission
         run: |
           sed -i 's/android:label="[^"]*"/android:label="ChatAI"/' android/app/src/main/AndroidManifest.xml
