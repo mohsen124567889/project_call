@@ -1,7 +1,12 @@
-name: Build M AI APK
+name: Build ChatAI APK
 
 on:
   workflow_dispatch:
+  pull_request:
+    paths:
+      - 'lib/**'
+      - 'pubspec.yaml'
+      - '.github/workflows/android-apk.yml'
   push:
     branches: [main]
     paths:
@@ -27,7 +32,7 @@ jobs:
         run: flutter create --platforms=android --org com.mohsen --project-name=m_ai .
       - name: Configure app label and microphone permission
         run: |
-          sed -i 's/android:label="[^"]*"/android:label="M AI"/' android/app/src/main/AndroidManifest.xml
+          sed -i 's/android:label="[^"]*"/android:label="ChatAI"/' android/app/src/main/AndroidManifest.xml
           sed -i '/<application/i\    <uses-permission android:name="android.permission.INTERNET" />\n    <uses-permission android:name="android.permission.RECORD_AUDIO" />' android/app/src/main/AndroidManifest.xml
       - name: Install dependencies
         run: flutter pub get
@@ -38,7 +43,7 @@ jobs:
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: m-ai-android-apk
+          name: chatai-android-apk
           path: build/app/outputs/flutter-apk/app-release.apk
           if-no-files-found: error
           retention-days: 14
