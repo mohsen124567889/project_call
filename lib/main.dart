@@ -5,6 +5,8 @@ import 'package:http/http.dart' as http;
 import 'package:speech_to_text/speech_to_text.dart' as stt;
 import 'package:flutter_tts/flutter_tts.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:flutter_markdown/flutter_markdown.dart';
+import 'package:share_plus/share_plus.dart';
 
 const apiUrl = 'https://chatbot.mohsenmosen213.workers.dev/';
 const bg = Color(0xFF080B12), panel = Color(0xFF121927), panel2 = Color(0xFF1B2638);
@@ -23,7 +25,7 @@ class MAiApp extends StatelessWidget {
   const MAiApp({super.key});
   @override
   Widget build(BuildContext context) => MaterialApp(
-    title: 'M AI', debugShowCheckedModeBanner: false,
+    title: 'ChatAI', debugShowCheckedModeBanner: false,
     theme: ThemeData(brightness: Brightness.dark, scaffoldBackgroundColor: bg,
       colorScheme: const ColorScheme.dark(primary: accent, surface: panel),
       useMaterial3: true, fontFamily: 'sans-serif'),
@@ -46,16 +48,20 @@ class SavedChat {
   final String id, title;
   final DateTime updated;
   final List<ChatMessage> messages;
-  const SavedChat(this.id, this.title, this.updated, this.messages);
+  final bool pinned;
+  const SavedChat(this.id, this.title, this.updated, this.messages, {this.pinned = false});
+  SavedChat copyWith({String? title, DateTime? updated, List<ChatMessage>? messages, bool? pinned}) =>
+    SavedChat(id, title ?? this.title, updated ?? this.updated, messages ?? this.messages, pinned: pinned ?? this.pinned);
   Map<String, dynamic> toJson() => {
-    'id': id, 'title': title, 'updated': updated.toIso8601String(),
+    'id': id, 'title': title, 'updated': updated.toIso8601String(), 'pinned': pinned,
     'messages': messages.map((m) => m.toJson()).toList()};
   factory SavedChat.fromJson(Map<String, dynamic> j) => SavedChat(
     j['id']?.toString() ?? DateTime.now().microsecondsSinceEpoch.toString(),
     j['title']?.toString() ?? 'محادثة جديدة',
     DateTime.tryParse(j['updated']?.toString() ?? '') ?? DateTime.now(),
     (j['messages'] as List? ?? []).whereType<Map>()
-      .map((m) => ChatMessage.fromJson(Map<String, dynamic>.from(m))).toList());
+      .map((m) => ChatMessage.fromJson(Map<String, dynamic>.from(m))).toList(),
+    pinned: j['pinned'] == true);
 }
 
 class ChatPage extends StatefulWidget {
@@ -118,17 +124,13 @@ class _ChatPageState extends State<ChatPage> {
 
   Future<void> _saveChat() async {
     if (!messages.any((m) => m.user)) return;
-    String title = 'محادثة جديدة';
-    for (final m in messages) {
-      if (m.user) {
-        title = m.text.length > 38 ? m.text.substring(0, 38) + '…' : m.text;
-        break;
-      }
-    }
-    final item = SavedChat(currentId, title, DateTime.now(), List<ChatMessage>.from(messages));
     final i = chats.indexWhere((c) => c.id == currentId);
+    final old = i >= 0 ? chats[i] : null;
+    String title = old?.title ?? 'محادثة جديدة';
+    if (old == null) { for (final m in messages) { if (m.user) { title = m.text.length > 38 ? m.text.substring(0, 38) + '…' : m.text; break; } } }
+    final item = SavedChat(currentId, title, DateTime.now(), List<ChatMessage>.from(messages), pinned: old?.pinned ?? false);
     if (i >= 0) { chats[i] = item; } else { chats.insert(0, item); }
-    chats.sort((a, b) => b.updated.compareTo(a.updated));
+    chats.sort((a, b) => (b.pinned ? 1 : 0).compareTo(a.pinned ? 1 : 0) != 0 ? (b.pinned ? 1 : 0).compareTo(a.pinned ? 1 : 0) : b.updated.compareTo(a.updated));
     if (chats.length > 60) chats.removeRange(60, chats.length);
     await _persist();
   }
@@ -275,6 +277,12 @@ class _ChatPageState extends State<ChatPage> {
   }
 
   Future<void> _deleteChat(SavedChat c) async {
+    final ok = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
+      backgroundColor: panel, title: const Text('حذف المحادثة؟', textAlign: TextAlign.right),
+      content: const Text('لن تتمكن من استعادة المحادثة بعد حذفها.', textAlign: TextAlign.right),
+      actions: [TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('إلغاء')),
+        TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('حذف', style: TextStyle(color: Colors.redAccent)))]));
+    if (ok != true) return;
     chats.removeWhere((x) => x.id == c.id);
     if (currentId == c.id) {
       currentId = DateTime.now().microsecondsSinceEpoch.toString();
@@ -282,6 +290,34 @@ class _ChatPageState extends State<ChatPage> {
     }
     await _persist();
     if (mounted) setState(() {});
+  }
+
+  Future<void> _renameChat(SavedChat c) async {
+    final controller = TextEditingController(text: c.title);
+    final name = await showDialog<String>(context: context, builder: (ctx) => AlertDialog(
+      backgroundColor: panel, title: const Text('تعديل عنوان المحادثة'),
+      content: TextField(controller: controller, autofocus: true, maxLength: 60, textDirection: TextDirection.rtl,
+        decoration: const InputDecoration(hintText: 'عنوان المحادثة')),
+      actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('إلغاء')),
+        TextButton(onPressed: () => Navigator.pop(ctx, controller.text.trim()), child: const Text('حفظ'))]));
+    controller.dispose();
+    if (name == null || name.trim().isEmpty) return;
+    final i = chats.indexWhere((x) => x.id == c.id);
+    if (i >= 0) { chats[i] = chats[i].copyWith(title: name.trim()); await _persist(); if (mounted) setState(() {}); }
+  }
+  Future<void> _copyChat(SavedChat c) async {
+    final body = c.messages.map((m) => '${m.user ? 'أنت' : 'ChatAI'}:\n${m.text}').join('\n\n');
+    await Clipboard.setData(ClipboardData(text: '${c.title}\n\n$body')); _notice('تم نسخ المحادثة كاملة.');
+  }
+  Future<void> _shareChat(SavedChat c) async {
+    final body = c.messages.map((m) => '${m.user ? 'أنت' : 'ChatAI'}:\n${m.text}').join('\n\n');
+    await Share.share('${c.title}\n\n$body', subject: c.title);
+  }
+  Future<void> _togglePin(SavedChat c) async {
+    final i = chats.indexWhere((x) => x.id == c.id); if (i < 0) return;
+    chats[i] = chats[i].copyWith(pinned: !chats[i].pinned);
+    chats.sort((a, b) => (b.pinned ? 1 : 0).compareTo(a.pinned ? 1 : 0) != 0 ? (b.pinned ? 1 : 0).compareTo(a.pinned ? 1 : 0) : b.updated.compareTo(a.updated));
+    await _persist(); if (mounted) setState(() {}); _notice(c.pinned ? 'تم إلغاء التثبيت.' : 'تم تثبيت المحادثة.');
   }
 
   void _info(String title, String body) {
@@ -312,7 +348,7 @@ class _ChatPageState extends State<ChatPage> {
         ),
         const SizedBox(width: 10),
         const Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text('M AI', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800)),
+          Text('ChatAI', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800)),
           Text('مساعدك الذكي', style: TextStyle(fontSize: 11, color: muted)),
         ]),
       ]),
@@ -387,7 +423,7 @@ class _ChatPageState extends State<ChatPage> {
   ]);
 
   Widget _discoverView() => ListView(padding: const EdgeInsets.fromLTRB(16, 12, 16, 24), children: [
-    const Text('اكتشف إمكانيات M AI', textDirection: TextDirection.rtl,
+    const Text('اكتشف إمكانيات ChatAI', textDirection: TextDirection.rtl,
       style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800)),
     const SizedBox(height: 6),
     const Text('الأدوات المتاحة والخدمات التي تحتاج ربطاً إضافياً.',
@@ -424,16 +460,21 @@ class _ChatPageState extends State<ChatPage> {
           Icon(Icons.forum_outlined, size: 48, color: muted), SizedBox(height: 12),
           Text('لا توجد محادثات محفوظة بعد', style: TextStyle(color: muted)),
         ]))
-      else ...items.map((c) => Card(
-        color: panel, margin: const EdgeInsets.only(bottom: 9),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(17)),
+      else ...items.map((c) => Card(color: panel, margin: const EdgeInsets.only(bottom: 9),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(17), side: BorderSide(color: c.pinned ? const Color(0xFFFFD98A).withValues(alpha: .5) : const Color(0xFF263246))),
         child: ListTile(onTap: () => _openChat(c),
-          leading: const CircleAvatar(backgroundColor: panel2, child: Icon(Icons.chat_bubble_outline, color: cyan)),
+          leading: CircleAvatar(backgroundColor: panel2, child: Icon(c.pinned ? Icons.push_pin : Icons.chat_bubble_outline, color: c.pinned ? const Color(0xFFFFD98A) : cyan)),
           title: Text(c.title, textDirection: TextDirection.rtl, maxLines: 1, overflow: TextOverflow.ellipsis),
-          subtitle: Text(c.messages.length.toString() + ' رسائل · ' + _date(c.updated),
-            textDirection: TextDirection.rtl, style: const TextStyle(color: muted, fontSize: 11)),
-          trailing: IconButton(onPressed: () => _deleteChat(c),
-            icon: const Icon(Icons.delete_outline, color: muted)),
+          subtitle: Text('${c.messages.length} رسائل · ${_date(c.updated)}', textDirection: TextDirection.rtl, style: const TextStyle(color: muted, fontSize: 11)),
+          trailing: PopupMenuButton<String>(color: panel2, icon: const Icon(Icons.more_vert, color: muted),
+            onSelected: (v) { switch (v) { case 'rename': _renameChat(c); break; case 'pin': _togglePin(c); break; case 'copy': _copyChat(c); break; case 'share': _shareChat(c); break; case 'delete': _deleteChat(c); break; } },
+            itemBuilder: (_) => [
+              const PopupMenuItem(value: 'rename', child: Text('تعديل العنوان')),
+              PopupMenuItem(value: 'pin', child: Text(c.pinned ? 'إلغاء التثبيت' : 'تثبيت')),
+              const PopupMenuItem(value: 'copy', child: Text('نسخ المحادثة')),
+              const PopupMenuItem(value: 'share', child: Text('مشاركة')),
+              const PopupMenuItem(value: 'delete', child: Text('حذف', style: TextStyle(color: Colors.redAccent))),
+            ]),
         ))),
     ]);
   }
@@ -532,8 +573,18 @@ class _Bubble extends StatelessWidget {
             bottomLeft: Radius.circular(user ? 5 : 19), bottomRight: Radius.circular(user ? 19 : 5)),
           border: Border.all(color: user ? accent.withValues(alpha: .2) : const Color(0xFF263246))),
         child: Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
-          Text(message.text, textDirection: TextDirection.rtl,
-            style: const TextStyle(fontSize: 14.5, height: 1.65, color: Colors.white)),
+          Directionality(textDirection: TextDirection.rtl, child: MarkdownBody(data: message.text, selectable: true,
+            styleSheet: MarkdownStyleSheet(
+              p: const TextStyle(fontSize: 14.5, height: 1.7, color: Color(0xFFF4F1FF)),
+              h1: const TextStyle(fontSize: 21, fontWeight: FontWeight.w800, color: Color(0xFFFFD98A)),
+              h2: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: Color(0xFFE5D6FF)),
+              h3: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: Color(0xFFE5D6FF)),
+              code: const TextStyle(fontFamily: 'monospace', color: Color(0xFF9DE6F0), backgroundColor: Color(0xFF202C3D)),
+              codeblockDecoration: BoxDecoration(color: const Color(0xFF080D16), borderRadius: BorderRadius.circular(10), border: Border.all(color: const Color(0xFF35435A))),
+              blockquote: const TextStyle(color: Color(0xFFB8C5D8)), listBullet: const TextStyle(color: Color(0xFFFFD98A)),
+              a: const TextStyle(color: Color(0xFF80DDF0), decoration: TextDecoration.underline),
+              strong: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800),
+            ))),
           if (!user) Padding(padding: const EdgeInsets.only(top: 6),
             child: Row(mainAxisSize: MainAxisSize.min, children: [
               InkWell(onTap: onCopy, child: const Padding(padding: EdgeInsets.all(4),
