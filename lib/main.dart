@@ -447,7 +447,8 @@ class _ChatPageState extends State<ChatPage> {
 
   Widget _historyView() {
     final items = chats.where((c) => c.messages.any((m) => m.user)).toList()
-      ..sort((a, b) => b.updated.compareTo(a.updated));
+      ..sort((a, b) => (b.pinned ? 1 : 0).compareTo(a.pinned ? 1 : 0) != 0
+        ? (b.pinned ? 1 : 0).compareTo(a.pinned ? 1 : 0) : b.updated.compareTo(a.updated));
     return ListView(padding: const EdgeInsets.fromLTRB(16, 12, 16, 24), children: [
       Row(children: [
         const Expanded(child: Text('سجل المحادثات', textDirection: TextDirection.rtl,
