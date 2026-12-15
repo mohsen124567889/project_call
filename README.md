@@ -1,4 +1,4 @@
-# M AI
+# ChatAI
 
 تطبيق مساعد ذكي عربي يعمل على Android باستخدام Flutter.
 
@@ -21,4 +21,4 @@
 ويتعرف على الردود النصية أو JSON التي تحتوي على أحد الحقول: reply, response, answer, message, text, output, content أو تنسيقات choices/candidates الشائعة. إذا كانت خدمة Worker تتطلب مسارًا أو أسماء حقول مختلفة، يلزم تعديلها وفق عقد API الفعلي.
 
 ## بناء APK
-من GitHub افتح Actions ثم Build M AI APK. بعد نجاح البناء نزّل artifact باسم `m-ai-android-apk`.
+من GitHub افتح Actions ثم Build ChatAI APK. بعد نجاح البناء نزّل artifact باسم `chatai-android-apk`.
